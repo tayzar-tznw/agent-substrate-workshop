@@ -1,35 +1,35 @@
-# Agent Registry discovery and zero-compute remediation gate (14 min)
+# Agent Registry によるディスカバリとゼロコンピュート修復ゲート (14 min)
 
-In Modules 01–03, your **Incident Actor** cloned `ledger-api.git` into `/workspace`, recalled **Consolidated Memory**, and executed `SHA-256`-verified **Procedural Skills** from **Skill Registry**. Production SRE triage also requires live observability tools (Cloud Logging, GKE workload health, and Operations Hub) and a hard human-in-the-loop boundary before merging a remediation pull request into `main`.
+モジュール 01〜03 では、**Incident Actor** が `ledger-api.git` を `/workspace` にクローンし、**Consolidated Memory（統合メモリ）** を想起し、**Skill Registry** から `SHA-256` で検証された **Procedural Skills** を実行しました。本番環境の SRE トリアージにはさらに、ライブのオブザーバビリティツール（Cloud Logging、GKE ワークロードのヘルス状態、Operations Hub）と、修復プルリクエストを `main` にマージする前の厳格な Human-in-the-Loop（人間による確認）境界が必要です。
 
-In Module 04, you build `sre-agent-v4`, the final **Incident Actor** image used through Module 06, by discovering governed **MCP** servers dynamically from **Agent Registry** (`google.golang.org/adk/v2/agentregistry`), advertising the **Platform SRE Triage Agent** over **A2A** (`/.well-known/agent-card.json` + `/a2a`), and wiring ADK Go v2's `RequireConfirmation: true` **Remediation Gate** so `inc-402` checkpoints to **0 vCPU** in Cloud Storage while awaiting human approval and resumes in **under 400 ms** to merge the verified fix.
+モジュール 04 では、**Agent Registry**（`google.golang.org/adk/v2/agentregistry`）からガバナンス対象の **MCP** サーバーを動的に検出し、**A2A**（`/.well-known/agent-card.json` + `/a2a`）経由で **Platform SRE Triage Agent** を公開し、ADK Go v2 の `RequireConfirmation: true` による **修復ゲート（Remediation Gate）** を組み込むことで、モジュール 06 まで使用する最終的な **Incident Actor** イメージ `sre-agent-v4` をビルドします。これにより、`inc-402` は人間の承認を待つ間 Cloud Storage 上で **0 vCPU** にチェックポイントし、**400 ミリ秒未満** でレジュームして検証済みの修正をマージできるようになります。
 
-![Agent Registry A2A and MCP discovery paired with the zero-compute Remediation Gate suspend and resume flow](../img/04-remediation-gate.svg)
+![Agent Registry の A2A と MCP のディスカバリ、およびゼロコンピュート修復ゲートのサスペンドとレジュームフロー](../img/04-remediation-gate.svg)
 
-## How Agent Registry, A2A, and the Zero-Compute Remediation Gate fit together
+## Agent Registry、A2A、ゼロコンピュート修復ゲートの連携
 
-| Capability | Surface | Security & compute contract |
+| 機能 | サーフェス | セキュリティとコンピュートのコントラクト |
 |---|---|---|
-| **GKE auto-registration & A2A Agent Card** | `Deployment/sre-gateway` (`registry.gke.io/functional-type: "AGENT"`, `a2a-protocol.org/agent-card`) + `GET /.well-known/agent-card.json` & `POST /a2a` | GKE **Agent Registry** ingests `Platform SRE Triage Agent` metadata automatically; peer orchestrators invoke `message/send` and `tasks/get` over JSON-RPC 2.0 across the **Governed Broker**. |
-| **Dynamic MCP discovery (`adk/v2/agentregistry`)** | `brokerclient.NewAgentRegistryClient` + `brokerclient.DiscoverMCPToolsets` -> `sre-gateway/mcp/{logging-mcp,container-mcp,ops-hub-mcp}` | Keyless **Incident Actors** discover MCP servers and tool safety annotations (`readOnlyHint`, `destructiveHint`) at startup; `sre-gateway` attaches cloud credentials outside the sandbox and blocks unapproved `destructiveHint: true` tools (`HTTP 403`). |
-| **Zero-Compute Remediation Gate (`0 vCPU` -> under 400 ms wake)** | `brokerclient.NewRemediationTools` (`push_git_branch` + `apply_remediation_pr` with `RequireConfirmation: true`) + `POST /api/incidents/INC-402/remediation/{approve,reject}` | When the model invokes `apply_remediation_pr`, ADK emits `adk_request_confirmation` into **Gemini Sessions** and exits `/turn` cleanly; `sre-gateway` immediately calls `ateapi.SuspendActor` (`0 vCPU` in GCS). Approving wakes `inc-402` in under 400 ms with `/workspace/ledger-api` intact to merge `fix/inc-402-pool-leak` and restore `ledger-api` `/healthz` to `200 OK`. |
+| **GKE 自動登録と A2A Agent Card** | `Deployment/sre-gateway`（`registry.gke.io/functional-type: "AGENT"`、`a2a-protocol.org/agent-card`）+ `GET /.well-known/agent-card.json` & `POST /a2a` | GKE **Agent Registry** が `Platform SRE Triage Agent` のメタデータを自動的に取り込み、ピアオーケストレーターが **Governed Broker** を介して JSON-RPC 2.0 上で `message/send` と `tasks/get` を呼び出します。 |
+| **動的 MCP ディスカバリ (`adk/v2/agentregistry`)** | `brokerclient.NewAgentRegistryClient` + `brokerclient.DiscoverMCPToolsets` -> `sre-gateway/mcp/{logging-mcp,container-mcp,ops-hub-mcp}` | キーレスの **Incident Actor** が起動時に MCP サーバーとツールの安全性アノテーション（`readOnlyHint`、`destructiveHint`）を検出し、`sre-gateway` がサンドボックス外でクラウド認証情報を付与して未承認の `destructiveHint: true` ツールをブロックします（`HTTP 403`）。 |
+| **ゼロコンピュート修復ゲート (`0 vCPU` -> 400 ms 未満での起動)** | `brokerclient.NewRemediationTools`（`push_git_branch` + `RequireConfirmation: true` 付き `apply_remediation_pr`）+ `POST /api/incidents/INC-402/remediation/{approve,reject}` | モデルが `apply_remediation_pr` を呼び出すと、ADK は `adk_request_confirmation` を **Gemini Sessions** に出力して `/turn` をクリーンに終了し、`sre-gateway` は即座に `ateapi.SuspendActor`（GCS で `0 vCPU`）を呼び出します。承認されると `inc-402` は `/workspace/ledger-api` を保持したまま 400 ms 未満で起動し、`fix/inc-402-pool-leak` をマージして `ledger-api` の `/healthz` を `200 OK` に復旧します。 |
 
-## Steps
+## 手順
 
-1. **Inspect the A2A Agent Card and Agent Registry catalog on `sre-gateway`.** Ensure your `sre-gateway` port-forward is running and inspect `/.well-known/agent-card.json` plus `/api/catalog`:
+1. **`sre-gateway` 上の A2A Agent Card と Agent Registry カタログを確認します。** `sre-gateway` のポートフォワードが実行中であることを確認し、`/.well-known/agent-card.json` と `/api/catalog` を確認します。
    ```bash
    source scripts/env.sh
    make forward-gateway
    curl -s http://localhost:8081/.well-known/agent-card.json | jq '{name, version, url, skills: [.skills[].id]}'
    curl -s http://localhost:8081/api/catalog | jq '{agents: [.agents[].displayName], mcp_servers: [.mcp_servers[] | {id: .mcpServerId, tools: [.tools[] | {name, readOnly: .annotations.readOnlyHint, destructive: .annotations.destructiveHint}]}]}'
    ```
-   Open `http://localhost:8081/catalog` (**Skill & agent catalog** in the **Incident Console**) to inspect the **Agent Registry · A2A agents** and **Agent Registry · governed MCP servers** tables alongside your `SHA-256` **Procedural Skills**. Notice how `query_service_error_logs` and `get_deployment_health` carry green `readOnlyHint` pills, while `apply_remediation_pr`, `delete_production_namespace`, and `drop_ledger_database` carry red `destructiveHint` pills.
+   `http://localhost:8081/catalog`（**Incident Console** の **Skill & agent catalog**）を開き、`SHA-256` **Procedural Skills** とともに **Agent Registry · A2A agents** および **Agent Registry · governed MCP servers** テーブルを確認します。`query_service_error_logs` と `get_deployment_health` には緑色の `readOnlyHint` ピルが付き、`apply_remediation_pr`、`delete_production_namespace`、`drop_ledger_database` には赤色の `destructiveHint` ピルが付いている点に注目してください。
 
-2. **Open `app/cmd/agent/main.go` in Cloud Shell Editor and complete `WORKSHOP(module-4)`.** Run the command below in Cloud Shell to open `app/cmd/agent/main.go`:
+2. **Cloud Shell エディタで `app/cmd/agent/main.go` を開き、`WORKSHOP(module-4)` を完了します。** Cloud Shell で以下のコマンドを実行して `app/cmd/agent/main.go` を開きます。
    ```bash
    cloudshell edit app/cmd/agent/main.go
    ```
-   In `app/cmd/agent/main.go`, select the entire `buildRunner` function (from `func buildRunner(...)` through its closing `}`) and replace it with the complete `buildRunner` function below, then save the file (`Ctrl+S` or `Cmd+S`—or compare against `modules/04-agent-registry-mcp-a2a/solution/main.go`):
+   `app/cmd/agent/main.go` 内で `buildRunner` 関数全体（`func buildRunner(...)` から対応する閉じ括弧 `}` まで）を選択し、以下の完全な `buildRunner` 関数で置き換えて保存します（`Ctrl+S` または `Cmd+S`。あるいは `modules/04-agent-registry-mcp-a2a/solution/main.go` と比較してください）。
    ```go
    func buildRunner(ctx context.Context, cfg agentruntime.Config, workspaceTools []tool.Tool) (*runner.Runner, error) {
    	llm, err := brokerclient.NewModel(ctx, cfg.BrokerURL, cfg.ModelName, nil)
@@ -113,11 +113,11 @@ In Module 04, you build `sre-agent-v4`, the final **Incident Actor** image used 
    	})
    }
    ```
-   **What this code does:**
-   - `brokerclient.NewRemediationTools(cfg.BrokerURL, cfg.WorkspaceDir, nil)` registers `push_git_branch` (which pushes the verified `/workspace/ledger-api` fix branch over `sre-gateway/ops/git/ledger-api.git`) and `apply_remediation_pr` configured with ADK Go v2's `RequireConfirmation: true` **Remediation Gate** so the actor pauses and suspends to `0 vCPU` in Cloud Storage until a human operator approves.
-   - `brokerclient.NewAgentRegistryClient(...)` and `brokerclient.DiscoverMCPToolsets(...)` query **Agent Registry** via `sre-gateway` at startup and attach the governed MCP toolsets (`logging-mcp`, `container-mcp`, `ops-hub-mcp`) to the agent without mounting cloud credentials inside the sandbox.
+   **このコードの動作:**
+   - `brokerclient.NewRemediationTools(cfg.BrokerURL, cfg.WorkspaceDir, nil)` は、`push_git_branch`（検証済みの `/workspace/ledger-api` 修正ブランチを `sre-gateway/ops/git/ledger-api.git` 経由でプッシュします）と、ADK Go v2 の `RequireConfirmation: true` **修復ゲート** を設定した `apply_remediation_pr` を登録します。これにより、人間のオペレーターが承認するまで Actor は一時停止し、Cloud Storage 内で `0 vCPU` にサスペンドします。
+   - `brokerclient.NewAgentRegistryClient(...)` と `brokerclient.DiscoverMCPToolsets(...)` は起動時に `sre-gateway` 経由で **Agent Registry** に問い合わせ、サンドボックス内にクラウド認証情報をマウントすることなく、ガバナンス対象の MCP ツールセット（`logging-mcp`、`container-mcp`、`ops-hub-mcp`）をエージェントにアタッチします。
 
-3. **Build `sre-agent-v4` and warm its Golden Snapshot.** Build the final workshop agent image, register `modules/04-agent-registry-mcp-a2a/manifests/template-v4.yaml.tmpl`, and update `sre-gateway` to default new incidents to `sre-agent-v4`:
+3. **`sre-agent-v4` をビルドし、その Golden Snapshot をウォーム化します。** ワークショップ最終版のエージェントイメージをビルドし、`modules/04-agent-registry-mcp-a2a/manifests/template-v4.yaml.tmpl` を登録して、新規インシデントのデフォルトが `sre-agent-v4` になるよう `sre-gateway` を更新します。
    ```bash
    make build-agent
    scripts/render.sh modules/04-agent-registry-mcp-a2a/manifests/template-v4.yaml.tmpl | kubectl ate create actor-template -f -
@@ -126,13 +126,13 @@ In Module 04, you build `sre-agent-v4`, the final **Incident Actor** image used 
    DEFAULT_ACTOR_TEMPLATE=sre-agent-v4 make gateway
    make forward-gateway
    ```
-   If an older `inc-402` Actor from Modules 01–03 exists in `$ATESPACE`, delete it and wait for teardown to finish so `INC-402` boots cleanly from `sre-agent-v4` (its prior **Session Ledger** and **Consolidated Memory** remain intact):
+   モジュール 01〜03 の古い `inc-402` Actor が `$ATESPACE` に存在する場合は、それを削除して破棄の完了を待ち、`INC-402` が `sre-agent-v4` からクリーンに起動するようにします（それまでの **Session Ledger** と **Consolidated Memory** は保持されます）。
    ```bash
    kubectl ate delete actor inc-402 -a "$ATESPACE" 2>/dev/null || true
    while kubectl ate get actor inc-402 -a "$ATESPACE" >/dev/null 2>&1; do sleep 1; done
    ```
 
-4. **Trigger end-to-end remediation on `INC-402` and observe immediate `0 vCPU` suspension.** Send a remediation prompt (either click the **Stage & remediate PR** preset chip above the chat input in the **SRE triage agent** pane at `http://localhost:8081/` — or via `⌘K` — and press **Send**, or run via `curl`):
+4. **`INC-402` 上でエンドツーエンドの修復をトリガーし、即座に `0 vCPU` へサスペンドする様子を観察します。** 修復プロンプトを送信します（`http://localhost:8081/` の **SRE triage agent** ペインでチャット入力欄の上にある **Stage & remediate PR** プリセットチップをクリックするか `⌘K` 経由で選択して **Send** を押すか、`curl` で実行します）。
    ```bash
    curl -s -X POST http://localhost:8081/api/chat \
      -H 'Content-Type: application/json' \
@@ -142,24 +142,24 @@ In Module 04, you build `sre-agent-v4`, the final **Incident Actor** image used 
        "prompt": "Stage and remediate INC-402 end-to-end: query MCP logs and health, patch config/pool.yaml and pool/store.go on branch fix/inc-402-pool-leak, verify with ledger-verify, push the branch, and apply_remediation_pr."
      }' | jq '{actor_name, template, remediation_gate_pending, call_id, tool_name, branch: .workspace.branch, verify_ok: .workspace.verify_ok, tool_steps: [(.tool_steps // [])[].name]}'
    ```
-   Verify what just happened across the **Actor Boundary**:
-   - `inc-402` queried `query_service_error_logs` (`logging-mcp`) and `get_deployment_health` (`container-mcp`), staged the dual fix (`max_open_conns: 32`, `idle_timeout_seconds: 30` in `config/pool.yaml` + `defer rows.Close()` before `ValidateChecksum` in `pool/store.go`) on branch `fix/inc-402-pool-leak`, confirmed `ledger-verify` exited `0`, pushed `fix/inc-402-pool-leak` to `ops-hub`, and called `apply_remediation_pr`.
-   - ADK Go v2 emitted `adk_request_confirmation` into the **Session Ledger**, and `sre-gateway` **immediately** suspended `inc-402` to Cloud Storage (`0 vCPU`), freeing the **WorkerPool** slot while waiting for human review:
+   **Actor 境界** を越えて何が起きたかを確認します。
+   - `inc-402` は `query_service_error_logs`（`logging-mcp`）と `get_deployment_health`（`container-mcp`）を照会し、ブランチ `fix/inc-402-pool-leak` 上で二重の修正（`config/pool.yaml` の `max_open_conns: 32`、`idle_timeout_seconds: 30` + `pool/store.go` の `ValidateChecksum` 前の `defer rows.Close()`）をステージングし、`ledger-verify` の終了コード `0` を確認して `fix/inc-402-pool-leak` を `ops-hub` にプッシュし、`apply_remediation_pr` を呼び出しました。
+   - ADK Go v2 は **Session Ledger** に `adk_request_confirmation` を出力し、`sre-gateway` は **即座に** `inc-402` を Cloud Storage へサスペンド（`0 vCPU`）して、人間のレビューを待つ間 **WorkerPool** スロットを解放しました。
      ```bash
      kubectl ate get actor inc-402 -a "$ATESPACE"
      ```
 
-5. **Approve the Remediation Gate and verify under-400 ms resume + `ledger-api` recovery.** Open `http://localhost:8081/` (`Investigations`):
-   - Inspect the staged unified diff in **Actor `/workspace` checkout & staged diff** and notice the yellow **Remediation gate paused · awaiting operator approval** banner with the `Suspended · 0 vCPU` badge.
-   - Click **Approve remediation** in the banner (or run the `curl` command below):
+5. **修復ゲートを承認し、400 ms 未満でのレジュームと `ledger-api` の復旧を検証します。** `http://localhost:8081/`（`Investigations`）を開きます。
+   - **Actor `/workspace` checkout & staged diff** でステージングされた unified diff を確認し、`Suspended · 0 vCPU` バッジが付いた黄色の **Remediation gate paused · awaiting operator approval** バナーに注目します。
+   - バナー内の **Approve remediation** をクリックします（または以下の `curl` コマンドを実行します）。
    ```bash
    curl -s -X POST http://localhost:8081/api/incidents/INC-402/remediation/approve \
      -H 'Content-Type: application/json' \
      -d '{}' | jq '{actor_name, remediation_gate_pending, resume_duration_ms, reply}'
    ```
-   `atenet-router` restores `inc-402` from Cloud Storage (under 400 ms) with `/workspace/ledger-api` intact, ADK executes `apply_remediation_pr` through `/mcp/ops-hub-mcp`, `ops-hub` merges `PR-1` into `main` and reloads `ledger-api`, `INC-402` flips to `RESOLVED`, and `Target service telemetry (ledger-api)` turns green (`Healthy · SLO met`, `/healthz` `200 OK`)!
+   `atenet-router` は `/workspace/ledger-api` を保持したまま Cloud Storage から `inc-402` を復元し（400 ms 未満）、ADK は `/mcp/ops-hub-mcp` 経由で `apply_remediation_pr` を実行し、`ops-hub` は `PR-1` を `main` にマージして `ledger-api` をリロードします。これにより `INC-402` は `RESOLVED` に切り替わり、`Target service telemetry (ledger-api)` は緑色（`Healthy · SLO met`、`/healthz` `200 OK`）になります！
 
-6. **Test A2A peer invocation (`POST /a2a`).** Confirm an external A2A client can invoke the **Platform SRE Triage Agent** via JSON-RPC 2.0 `message/send`:
+6. **A2A ピア呼び出し（`POST /a2a`）をテストします。** 外部の A2A クライアントが JSON-RPC 2.0 `message/send` 経由で **Platform SRE Triage Agent** を呼び出せることを確認します。
    ```bash
    curl -s -X POST http://localhost:8081/a2a \
      -H 'Content-Type: application/json' \
@@ -177,18 +177,18 @@ In Module 04, you build `sre-agent-v4`, the final **Incident Actor** image used 
        }
      }' | jq '{id: .result.id, state: .result.status.state, reply: .result.parts[0].text}'
    ```
-   **What this does and why it matters:**
-   - **Standard peer-agent discovery and interoperability (`/.well-known/agent-card.json` + `/a2a`)**: Any external orchestrator or peer agent (in **Agent Registry**, **Gemini Enterprise**, or another team's service) discovers the **Platform SRE Triage Agent** via its standard **A2A Agent Card** and invokes `message/send` over JSON-RPC 2.0—without needing `kubectl-ate` or any Agent Substrate SDK.
-   - **Transparent sub-400 ms wake from `0 vCPU` across the Actor Boundary**: Behind `POST /a2a`, `sre-gateway` maps `"contextId": "inc-403"` to the `inc-403` **Incident Actor**, wakes its gVisor sandbox from Cloud Storage (`0 vCPU` -> active), recalls **Consolidated Memory** from `INC-402` across the **Actor Boundary**, and returns a standard A2A `"state": "completed"` task response.
+   **これが実現することとその重要性:**
+   - **標準的なピアエージェントのディスカバリと相互運用性（`/.well-known/agent-card.json` + `/a2a`）**: 外部のオーケストレーターやピアエージェント（**Agent Registry**、**Gemini Enterprise**、または別チームのサービス内）は、`kubectl-ate` や Agent Substrate SDK を必要とせず、標準の **A2A Agent Card** を通じて **Platform SRE Triage Agent** を検出し、JSON-RPC 2.0 上で `message/send` を呼び出すことができます。
+   - **Actor 境界を越えた `0 vCPU` からの透過的な 400 ms 未満ウェイク**: `POST /a2a` の背後で、`sre-gateway` は `"contextId": "inc-403"` を `inc-403` **Incident Actor** にマッピングし、Cloud Storage からその gVisor サンドボックスを起動し（`0 vCPU` -> アクティブ）、**Actor 境界** を越えて `INC-402` からの **Consolidated Memory** を想起して、標準の A2A `"state": "completed"` タスクレスポンスを返します。
 
-## Checkpoint
+## チェックポイント
 
-Verify your Module 04 state:
+モジュール 04 の状態を検証します。
 
 ```bash
 make verify MODULE=4
 ```
 
-**Need to catch up?** Run `make catch-up MODULE=5` (add `RESET=1` to rebuild `sre-agent-v4` from `modules/04-agent-registry-mcp-a2a/solution/main.go`).
+**追いつく必要がありますか？** `make catch-up MODULE=5` を実行してください（`modules/04-agent-registry-mcp-a2a/solution/main.go` から `sre-agent-v4` を再ビルドする場合は `RESET=1` を追加してください）。
 
-Next: [Zero-trust governance across the actor boundary](../05-zero-trust-governance/README.md)
+次へ: [Actor 境界を越えるゼロトラストガバナンス](../05-zero-trust-governance/README.md)

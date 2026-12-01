@@ -1,21 +1,16 @@
-# Optional lab I — microVM sandbox class (45–60 min)
+# オプションラボ I — microVM サンドボックスクラス (45–60 min)
 
-> **Cluster impact:** Changes the cluster. Adds a nested-virt node pool (one extra `c3-standard-4`, billed until you delete it) and a cluster-wide `SandboxConfig`. **Taint the pool** (step 1): without it, gVisor snapshots taken on that node crash when they restore anywhere else.
+> **クラスタへの影響:** クラスタを変更します。ネストされた仮想化（nested-virt）のノードプール（追加の `c3-standard-4` 1 台、削除するまで課金されます）とクラスタ全体の `SandboxConfig` を追加します。**プールに Taint を設定してください**（ステップ 1）。Taint を設定しない場合、そのノード上で取得された gVisor スナップショットを別の場所でリストアしようとするとクラッシュします。
 
-**Goal:** run the same agent under substrate's microVM sandbox class (`ateworker-microvm`: a Kata guest on Cloud
-Hypervisor) instead of gVisor, and compare isolation, cold start, and snapshot size.
+**目標:** gVisor ではなく Substrate の microVM サンドボックスクラス（`ateworker-microvm`: Cloud Hypervisor 上の Kata ゲスト）で同じエージェントを実行し、分離性、コールドスタート、スナップショットサイズを比較します。
 
-**You'll need:** Module 5 done (`agent-v3`, `buddy`, the gateway), and the substrate checkout at
-`SUBSTRATE_REF` that `make install` cloned into `.workshop/substrate`. MicroVMs are opt-in and take more
-setup than gVisor, which is installed unconditionally: a node pool with `/dev/kvm`, the VM assets in your
-bucket, and a worker image built for the microVM class. Run on a GKE cluster on 2026-09-28.
+**前提条件:** モジュール 5 の完了（`agent-v3`、`buddy`、ゲートウェイ）、および `make install` で `.workshop/substrate` にクローンされた `SUBSTRATE_REF` の Substrate チェックアウト。microVM はオプトインであり、無条件にインストールされる gVisor よりも多くのセットアップ（`/dev/kvm` を持つノードプール、バケット内の VM アセット、microVM クラス用にビルドされたワーカーイメージ）を必要とします。2026-09-28 時点の GKE クラスタで実行してください。
 
 ```bash
 source scripts/env.sh    # workshop.env into this shell (bash or zsh): PROJECT_ID, BUCKET_NAME, KO_DOCKER_REPO, …
 ```
 
-1. **A nested-virtualization node pool, tainted.** `--enable-nested-virtualization` exposes `/dev/kvm` to
-   the node, and `workshop-pool=microvm` is what step 3's WorkerPool selects:
+1. **ネストされた仮想化ノードプールを作成し、Taint を設定する。** `--enable-nested-virtualization` によりノードに `/dev/kvm` が公開され、`workshop-pool=microvm` はステップ 3 の WorkerPool が選択するラベルになります。
    ```bash
    gcloud beta container node-pools create microvm --project "$PROJECT_ID" \
      --cluster "$CLUSTER_NAME" --location "$CLUSTER_LOCATION" \
@@ -24,17 +19,9 @@ source scripts/env.sh    # workshop.env into this shell (bash or zsh): PROJECT_I
      --node-taints=ate.dev/sandboxClass=microvm:NoSchedule
    kubectl get nodes -l workshop-pool=microvm      # Ready about 15s after the command returns
    ```
-   **Why this taint:** the gVisor WorkerPools (`agents`, lab H's `conf-workers`, lab A's and lab B's pools) have no
-   nodeSelector and tolerate only `ate.dev/sandboxClass=gvisor:NoSchedule`, so without this taint
-   they land on this node too. A nested-virt CPU exposes the `vmx` feature, so a gVisor snapshot taken there
-   fails to restore on an ordinary node (`runsc restore … incompatible FeatureSet: missing features: map[vmx:{}]`)
-   and the actor goes CRASHED. Use `ate.dev/sandboxClass=microvm:NoSchedule` (not an arbitrary key): the `atelet`
-   DaemonSet tolerates `ate.dev/sandboxClass:NoSchedule`, and without `atelet` on the node the `/dev/kvm` device
-   plugin (`ate.dev/kvm`) is never registered and `agents-vm` stays `Pending`.
-   On a regional cluster, `--num-nodes` is per zone.
-2. **Stage the microVM assets and apply the `SandboxConfig`.** `ate-setup deploy sandboxconfig --sandbox-classes=microvm` downloads
-   cloud-hypervisor, virtiofsd, and the Kata guest kernel and rootfs, uploads them to a dedicated asset bucket (`gs://${BUCKET_NAME}-assets/microvm-assets/`),
-   and applies the cluster-wide `SandboxConfig` named `microvm`. Because `make install` passes `--sandbox-classes=gvisor`, create the asset bucket, grant `atelet` read access, and deploy the `microvm` `SandboxConfig` now:
+   **この Taint が必要な理由:** gVisor の WorkerPool（`agents`、ラボ H の `conf-workers`、ラボ A およびラボ B のプール）には nodeSelector がなく、`ate.dev/sandboxClass=gvisor:NoSchedule` のみを許容（tolerate）するため、この Taint がないとそれらの Pod もこのノードに配置されてしまいます。ネストされた仮想化 CPU は `vmx` 機能を公開するため、そのノードで取得した gVisor スナップショットを通常のノード上でリストアしようとすると失敗し（`runsc restore … incompatible FeatureSet: missing features: map[vmx:{}]`）、Actor が CRASHED 状態になります。任意のキーではなく `ate.dev/sandboxClass=microvm:NoSchedule` を使用してください。`atelet` DaemonSet は `ate.dev/sandboxClass:NoSchedule` を許容しますが、ノード上に `atelet` がないと `/dev/kvm` デバイスプラグイン（`ate.dev/kvm`）が登録されず、`agents-vm` が `Pending` のままになります。
+   リージョンクラスタの場合、`--num-nodes` はゾーンごとのノード数になります。
+2. **microVM アセットをステージングし、`SandboxConfig` を適用する。** `ate-setup deploy sandboxconfig --sandbox-classes=microvm` は、cloud-hypervisor、virtiofsd、および Kata ゲストのカーネルと rootfs をダウンロードして専用のアセットバケット（`gs://${BUCKET_NAME}-assets/microvm-assets/`）にアップロードし、`microvm` という名前のクラスタ全体向けの `SandboxConfig` を適用します。`make install` では `--sandbox-classes=gvisor` が渡されるため、ここでアセットバケットを作成し、`atelet` に読み取りアクセス権を付与して、`microvm` の `SandboxConfig` をデプロイします。
    ```bash
    gcloud storage buckets create "gs://${BUCKET_NAME}-assets" --project "$PROJECT_ID" --location "$REGION" --uniform-bucket-level-access
    PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
@@ -44,13 +31,8 @@ source scripts/env.sh    # workshop.env into this shell (bash or zsh): PROJECT_I
    (cd .workshop/substrate && GOWORK=off CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED=False go run ./cmd/ate-setup deploy sandboxconfig --sandbox-classes=microvm --storage-bucket-name="$BUCKET_NAME")
    kubectl get sandboxconfigs
    ```
-   The comments at the top of
-   `.workshop/substrate/manifests/ate-install/sandboxconfig-microvm.yaml.tmpl` explain each field.
-3. **A microVM worker pool and template.** The WorkerPool needs substrate's `ateworker-microvm` worker image:
-   `make install` built only `ateworker-gvisor`. Build it the way `scripts/install-substrate.sh` builds the
-   gVisor one, then apply [`workerpool.yaml.tmpl`](workerpool.yaml.tmpl) (Module 2's pool plus
-   `sandboxClasses: [{name: microvm, configRef: {name: microvm}}]`, the node pool's label, and a toleration for its taint) and
-   [`template.yaml.tmpl`](template.yaml.tmpl) (`agent-v3` with `workerSelector` matching `workshop-agent-vm`):
+   `.workshop/substrate/manifests/ate-install/sandboxconfig-microvm.yaml.tmpl` の先頭にあるコメントで各フィールドが説明されています。
+3. **microVM ワーカープールとテンプレートを作成する。** WorkerPool には Substrate の `ateworker-microvm` ワーカーイメージが必要です（`make install` では `ateworker-gvisor` のみがビルドされています）。`scripts/install-substrate.sh` が gVisor 版をビルドするのと同じ方法でビルドし、[`workerpool.yaml.tmpl`](workerpool.yaml.tmpl)（モジュール 2 のプールに `sandboxClasses: [{name: microvm, configRef: {name: microvm}}]`、ノードプールのラベル、その Taint に対する Toleration を追加したもの）と [`template.yaml.tmpl`](template.yaml.tmpl)（`workshop-agent-vm` に一致する `workerSelector` を持つ `agent-v3`）を適用します。
    ```bash
    export MICROVM_WORKER_IMAGE="$(cd .workshop/substrate && export GOWORK=off KO_DOCKER_REPO KO_DEFAULTPLATFORMS &&
      ver="$(git describe --tags --always --dirty)" &&
@@ -60,10 +42,8 @@ source scripts/env.sh    # workshop.env into this shell (bash or zsh): PROJECT_I
    scripts/render.sh optional/I-microvm/template.yaml.tmpl | kubectl ate create actor-template -f -
    kubectl ate get actor-template agent-vm-v1 -a workshop -o yaml | grep -A2 goldenTag   # repeat until set (~20s)
    ```
-   `diff modules/04-make-it-an-agent/manifests/template.yaml.tmpl optional/I-microvm/template.yaml.tmpl`
-   shows everything that changed: in `v0.6.0`+, the sandbox class is chosen on the `WorkerPool` (`sandboxClasses`), not on the `ActorTemplate`, so `template.yaml.tmpl` simply selects the microVM pool via `workerSelector`. `.workshop/substrate/demos/counter/counter-microvm-template.yaml.tmpl` is
-   substrate's own reference.
-4. Create an actor on `agent-vm-v1`, give it the same egress as `buddy`, and chat with it:
+   `diff modules/04-make-it-an-agent/manifests/template.yaml.tmpl optional/I-microvm/template.yaml.tmpl` を実行すると変更点がすべて表示されます。`v0.6.0` 以降では、サンドボックスクラスは `ActorTemplate` ではなく `WorkerPool`（`sandboxClasses`）で選択されるため、`template.yaml.tmpl` は単に `workerSelector` 経由で microVM プールを選択するだけです。`.workshop/substrate/demos/counter/counter-microvm-template.yaml.tmpl` は Substrate 自身のリファレンスです。
+4. `agent-vm-v1` 上に Actor を作成し、`buddy` と同じ外部通信（egress）ルールを設定してチャットを実行します。
    ```bash
    kubectl ate create actor vm1 --template=agent-vm-v1 -a workshop
    scripts/egress.sh apply modules/04-make-it-an-agent/manifests/egress-gateway.yaml --actor=vm1
@@ -71,13 +51,7 @@ source scripts/env.sh    # workshop.env into this shell (bash or zsh): PROJECT_I
    curl -s localhost:8081/chat/vm1 -d '{"message":"Hi, my name is Sam."}'
    sleep 10; curl -s localhost:8081/chat/vm1 -d '{"message":"What is my name?"}'   # after an idle suspend
    ```
-   Then compare restore P95 and snapshot size against gVisor's `agent-v3`
-   on the workshop dashboard (`ate.actor.restore.duration` and `atelet.snapshot.size` both carry `ate.template.name`,
-   and restore duration also carries the sandbox-class metric attribute, per `docs/metrics/registry/metrics.yaml` in the substrate
-   checkout, so the workshop dashboard's "Actor restore P95 by template" and "Snapshot image size P95 by template" tiles show
-   both side by side). Substrate's own "Snapshot Size & QPS" dashboard filters to `file.name="pages.img"`,
-   gVisor's memory file, so microVM snapshots (`memory-ranges`) don't appear there.
-5. Discuss: when is the stronger VM boundary worth the extra cold-start and setup cost?
+   その後、ワークショップダッシュボードでリストア時間の P95 とスナップショットサイズを gVisor の `agent-v3` と比較します（Substrate チェックアウト内の `docs/metrics/registry/metrics.yaml` に記載されているとおり、`ate.actor.restore.duration` と `atelet.snapshot.size` はどちらも `ate.template.name` を保持し、リストア時間にはサンドボックスクラスのメトリクス属性も含まれるため、ワークショップダッシュボードの「Actor restore P95 by template」タイルと「Snapshot image size P95 by template」タイルに両方が並んで表示されます）。Substrate 自身の「Snapshot Size & QPS」ダッシュボードは gVisor のメモリファイルである `file.name="pages.img"` でフィルタリングしているため、microVM のスナップショット（`memory-ranges`）はそこには表示されません。
+5. 考察: より強力な VM 境界は、どのような場合にコールドスタートとセットアップの追加コストに見合うでしょうか？
 
-For local (non-GKE) experimentation with the same runtime, `.workshop/substrate/docs/dev/microvm-local.md`
-covers a kind-cluster path with Lima on Apple Silicon.
+同じランタイムをローカル（非 GKE）で実験する場合は、`.workshop/substrate/docs/dev/microvm-local.md` で Apple Silicon 上の Lima を使用した kind クラスタの手順を解説しています。

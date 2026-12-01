@@ -1,15 +1,15 @@
-# Triage Labels
+# トリアージラベル
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
+各スキルは 5 つの正規トリアージロールという観点から記述されています。このファイルは、それらのロールをこのリポジトリの Issue トラッカーで使用されている実際のラベル文字列にマッピングします。
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                  |
-| -------------------------- | -------------------- | ---------------------------------------- |
-| `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
-| `needs-info`               | `needs-info`         | Waiting on reporter for more information |
-| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
-| `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
-| `wontfix`                  | `wontfix`            | Will not be actioned                     |
+| mattpocock/skills でのラベル | 本トラッカーでのラベル | 意味 |
+| --- | --- | --- |
+| `needs-triage` | `needs-triage` | メンテナーがこの Issue を評価する必要がある |
+| `needs-info` | `needs-info` | 報告者からの追加情報を待っている |
+| `ready-for-agent` | `ready-for-agent` | 仕様が完全に定義されており、AFK エージェントで対応可能 |
+| `ready-for-human` | `ready-for-human` | 人間による実装が必要 |
+| `wontfix` | `wontfix` | 対応しない |
 
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
+スキルがいずれかのロール（例:「AFK 対応可能のトリアージラベルを付与する」）に言及した場合は、この表から対応するラベル文字列を使用してください。
 
-Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
+実際に使用する語彙に合わせて「本トラッカーでのラベル」列を編集してください。

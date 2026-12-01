@@ -1,115 +1,84 @@
-# Agent Substrate Workshop
+# Agent Substrate ワークショップ
 
-Build and operate your own fleet of AI agents on [Agent Substrate](https://github.com/agent-substrate/substrate),
-starting from a bare GKE cluster. In about 85 minutes, you:
+素の GKE クラスタから始めて、[Agent Substrate](https://github.com/agent-substrate/substrate) 上で独自の AI エージェントフリートを構築・運用します。約 85 分間で、以下を実践します。
 
-- Install Substrate and learn what each of its components does.
-- Build a Go agent, run it as a Substrate **actor**, and suspend and resume it across workers.
-- Connect the agent to a model (Gemini on the Gemini platform) through an always-on gateway, and lock down its egress.
-- Run 20 agents on 2 workers with request parking and idle suspend.
-- Monitor the fleet in Prometheus and Google Cloud console dashboards.
+- Substrate をインストールし、各コンポーネントの役割を学びます。
+- Go エージェントを構築し、Substrate の **Actor** として実行して、ワーカー間でサスペンドとレジュームを行います。
+- 常時稼働のゲートウェイを介してエージェントをモデル（Gemini platform 上の Gemini）に接続し、エグレスをロックダウンします。
+- リクエストパーキングとアイドルサスペンドを使って、2 台のワーカー上で 20 個のエージェントを実行します。
+- Prometheus と Google Cloud コンソールのダッシュボードでフリートを監視します。
 
-You build everything you deploy: the agent, the gateway, and (in source mode) Substrate itself go into your own Artifact Registry repository.
+デプロイするものはすべて自分でビルドします。エージェント、ゲートウェイ、そして（ソースモードの場合は）Substrate 自体も、独自の Artifact Registry リポジトリに格納されます。
 
-This workshop uses billable resources: a GKE cluster with two `c3-standard-4` nodes and a 500 GiB persistent disk for
-Substrate's bundled Postgres, plus Cloud Monitoring, Cloud Storage, and Artifact Registry. Use a dedicated project that you
-can delete when you finish; the "Clean up" section below shows how.
+このワークショップでは課金対象のリソースを使用します。具体的には、2 台の `c3-standard-4` ノードを持つ GKE クラスタ、Substrate 同梱の Postgres 用 500 GiB 永続ディスク、および Cloud Monitoring、Cloud Storage、Artifact Registry です。終了後に削除できる専用のプロジェクトを使用してください。削除方法は以下の「クリーンアップ」セクションで説明します。
 
-## Agenda
+## アジェンダ
 
-| # | Section | Min | What you learn |
+| # | セクション | 分 | 学べる内容 |
 |---|---|---|---|
-| 0 | [Setup](modules/00-setup/README.md) | 10 | Google Cloud prerequisites; starting the background install |
-| 1 | [Architecture tour](modules/01-architecture/README.md) | 10 | Actors vs. Pods; ateapi, atelet, router, egress; CRDs vs. records |
-| 2 | [Hello actor](modules/02-hello-actor/README.md) | 15 | WorkerPool, ActorTemplate and golden snapshot, Actor, routing header |
-| 3 | [Suspend and resume](modules/03-suspend-resume/README.md) | 12 | MEMORY vs. VOLUMES snapshots, durable directories, template immutability |
-| 4 | [Make it an agent](modules/04-make-it-an-agent/README.md) | 13 | Gateway pattern, Workload Identity, deny-by-default egress |
-| 5 | [Density and idle](modules/05-density-idle/README.md) | 10 | Oversubscription, request parking, building an idle-suspender |
-| 6 | [Observe the fleet](modules/06-observe/README.md) | 12 | Substrate OpenTelemetry and app metrics, PromQL, dashboards, per-actor logs |
-| 7 | [Wrap-up](modules/07-wrap-up/README.md) | 3 | Real-world patterns, limits, optional labs |
+| 0 | [セットアップ](modules/00-setup/README.md) | 10 | Google Cloud の前提条件、バックグラウンドインストールの開始 |
+| 1 | [アーキテクチャツアー](modules/01-architecture/README.md) | 10 | Actor と Pod の違い、ateapi、atelet、router、egress、CRD とレコード |
+| 2 | [Hello Actor](modules/02-hello-actor/README.md) | 15 | WorkerPool、ActorTemplate とゴールデンスナップショット、Actor、ルーティングヘッダー |
+| 3 | [サスペンドとレジューム](modules/03-suspend-resume/README.md) | 12 | MEMORY と VOLUMES スナップショット、永続ディレクトリ、テンプレートの不変性 |
+| 4 | [エージェント化する](modules/04-make-it-an-agent/README.md) | 13 | ゲートウェイパターン、Workload Identity、デフォルト拒否のエグレス |
+| 5 | [高密度集積とアイドル管理](modules/05-density-idle/README.md) | 10 | オーバーサブスクリプション、リクエストパーキング、アイドルサスペンダーの構築 |
+| 6 | [フリートのオブザーバビリティ](modules/06-observe/README.md) | 12 | Substrate の OpenTelemetry とアプリメトリクス、PromQL、ダッシュボード、Actor ごとのログ |
+| 7 | [まとめ](modules/07-wrap-up/README.md) | 3 | 実環境でのパターン、制限事項、オプションラボ |
 
-The optional labs follow in order of how much they change the cluster, so a later lab
-doesn't break an earlier one (see [Wrap-up](modules/07-wrap-up/README.md#keep-going-optional-labs)):
-- [A — agent-substrate/env](optional/A-env/README.md) (start here), [B — google/ax](optional/B-ax/README.md),
-  [C](optional/C-what-counts-as-idle/README.md), [D](optional/D-tags-clone-revert/README.md), and [E](optional/E-grpc-client/README.md) stay in their own namespace.
-- [F](optional/F-observability-deep-dive/README.md), [G](optional/G-hpa-workerpool/README.md),
-  [H](optional/H-agent-swarm/README.md), and [J](optional/J-credential-injection/README.md) modify shared cluster resources and include cleanup steps.
-- [I](optional/I-microvm/README.md) adds a nested-virtualization node pool and a cluster-wide `SandboxConfig`.
+オプションラボはクラスタへの変更規模が小さい順に並んでいるため、後のラボが前のラボを壊すことはありません（[まとめ](modules/07-wrap-up/README.md#さらに進む-オプションラボ) を参照）。
+- [A — agent-substrate/env](optional/A-env/README.md)（ここから開始）、[B — google/ax](optional/B-ax/README.md)、[C](optional/C-what-counts-as-idle/README.md)、[D](optional/D-tags-clone-revert/README.md)、[E](optional/E-grpc-client/README.md) は独自のネームスペース内に留まります。
+- [F](optional/F-observability-deep-dive/README.md)、[G](optional/G-hpa-workerpool/README.md)、[H](optional/H-agent-swarm/README.md)、[J](optional/J-credential-injection/README.md) は共有クラスタリソースを変更するため、クリーンアップ手順が含まれています。
+- [I](optional/I-microvm/README.md) はネストされた仮想化（nested-virtualization）ノードプールとクラスタ全体の `SandboxConfig` を追加します。
 
-## Prerequisites
-- A Google Cloud project where you have the **Owner** role, with a GKE **1.37+** cluster that has Workload Identity, managed
-  OpenTelemetry, Managed Service for Prometheus, no node auto-upgrade, no spot nodes, and 2× `c3-standard-4` nodes (or
-  `n2-standard-4` with `--min-cpu-platform="Intel Ice Lake"` / `n1-standard-4` with `--min-cpu-platform="Intel Skylake"` if
-  `C3_CPUS` quota is unavailable; do **not** use `e2-*`, which mixes CPU platforms across nodes and breaks cross-worker
-  `MEMORY` snapshot restores). `make preflight` verifies all of these settings. If you don't have a cluster yet, the
-  [Setup](modules/00-setup/README.md) section creates one with these settings.
-- Local tools: `gcloud`, `kubectl`, `go` 1.27+, `ko`, `jq`, `envsubst`, `curl`, `git`, `python3`, and, only to
-  build Substrate from source, a running Docker daemon with `buildx`. Cloud Shell includes all of these tools except `ko`
-  (`go install github.com/google/ko@v0.19.1` and add `$(go env GOPATH)/bin` to your `PATH`).
-- Familiarity with Kubernetes. You don't need prior Substrate knowledge.
+## 前提条件
+- **オーナー**ロールを持つ Google Cloud プロジェクトと、Workload Identity、マネージド OpenTelemetry、Managed Service for Prometheus が有効で、ノードの自動アップグレードなし、スポットノードなし、2× `c3-standard-4` ノード（`C3_CPUS` クォータが利用できない場合は `--min-cpu-platform="Intel Ice Lake"` 付きの `n2-standard-4` または `--min-cpu-platform="Intel Skylake"` 付きの `n1-standard-4`。ノード間で CPU プラットフォームが混在しワーカー間の `MEMORY` スナップショット復元が壊れるため、`e2-*` は使用しないでください）を備えた GKE **1.37+** クラスタ。`make preflight` はこれらすべての設定を検証します。まだクラスタがない場合は、[セットアップ](modules/00-setup/README.md) セクションでこれらの設定のクラスタを作成します。
+- ローカルツール: `gcloud`、`kubectl`、`go` 1.27+、`ko`、`jq`、`envsubst`、`curl`、`git`、`python3`、および（ソースから Substrate をビルドする場合のみ）`buildx` を備えた実行中の Docker デーモン。Cloud Shell には `ko` 以外のすべてのツールが含まれています（`go install github.com/google/ko@v0.19.1` を実行し、`$(go env GOPATH)/bin` を `PATH` に追加してください）。
+- Kubernetes の基礎知識。Substrate の事前知識は不要です。
 
-For comparison, [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) solves a
-similar problem with a Pod per agent session and no Substrate integration. See the [Architecture tour](modules/01-architecture/README.md)
-for the full comparison.
+比較として、[kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) はエージェントセッションごとに 1 つの Pod を使い Substrate 統合なしで同様の課題を解決します。詳細な比較については [アーキテクチャツアー](modules/01-architecture/README.md) を参照してください。
 
-## Ways to take this workshop
-- **Instructor-led:** Follow the sections in order. If you fall behind, run `make catch-up MODULE=N` to bring your
-  environment to the start of section `N`, and continue from there.
-- **Self-paced:** Follow the same path. After each section, run `make verify MODULE=N` to verify your state.
-  See `instructor/troubleshooting.md` for common failures. Add `bin/` to your `PATH`
-  (`export PATH="$PWD/bin:$PATH"` from `agent-substrate-workshop/intro`, as shown in the [Setup](modules/00-setup/README.md) section) before you run any `kubectl ate …`
-  commands yourself; `make catch-up` doesn't modify your shell environment.
-- **Qwiklabs (`GKE004` / `GKE005`):** Uses [`qwiklabs/en.md`](qwiklabs/en.md) (synced with `labs/gke004-kubecon-2026/` and `labs/gke005-agent-substrate-intro/` in `CloudVLab/gcp-devrel-content`), where the cluster, GCP resources, dashboards, and `ate-system`
-  control plane are pre-warmed at lab startup so learners unpack `.prewarm/workshop-prewarm.tar.gz` in Setup, inspect the
-  control plane in [Architecture tour](modules/01-architecture/README.md), and start building in
-  [Hello actor](modules/02-hello-actor/README.md).
+## ワークショップの進め方
+- **インストラクター主導:** セクションを順番に進めてください。遅れた場合は `make catch-up MODULE=N` を実行して環境をセクション `N` の開始状態に合わせ、そこから続行します。
+- **セルフペース:** 同じ順序で進めてください。各セクションの終了後に `make verify MODULE=N` を実行して状態を確認します。よくある失敗については `instructor/troubleshooting.md` を参照してください。自分で `kubectl ate …` コマンドを実行する前に、（[セットアップ](modules/00-setup/README.md) セクションに示すように `agent-substrate-workshop/intro` から `export PATH="$PWD/bin:$PATH"` を実行して）`bin/` を `PATH` に追加してください。`make catch-up` はシェル環境を変更しません。
+- **Qwiklabs（`GKE004` / `GKE005`）:** [`qwiklabs/ja.md`](qwiklabs/ja.md)（`CloudVLab/gcp-devrel-content` の `labs/gke004-kubecon-2026/` および `labs/gke005-agent-substrate-intro/` と同期）を使用します。ラボ起動時にクラスタ、GCP リソース、ダッシュボード、および `ate-system` コントロールプレーンが事前ウォームアップされているため、受講者はセットアップで `.prewarm/workshop-prewarm.tar.gz` を展開し、[アーキテクチャツアー](modules/01-architecture/README.md) でコントロールプレーンを検査して、[Hello Actor](modules/02-hello-actor/README.md) から構築を開始します。
 
-## Quick start
+## クイックスタート
 ```bash
 git clone https://github.com/GoogleCloudPlatform/agent-substrate-workshop
 cd agent-substrate-workshop/intro
-cp workshop.env.example workshop.env     # set PROJECT_ID and CLUSTER_LOCATION
+cp workshop.env.example workshop.env     # PROJECT_ID と CLUSTER_LOCATION を設定
 make preflight
-export PATH="$PWD/bin:$PATH"             # `kubectl ate` lands in bin/ during the install
-make help                                # list every target
+export PATH="$PWD/bin:$PATH"             # インストール中に `kubectl ate` が bin/ に配置されます
+make help                                # すべてのターゲットを一覧表示
 ```
 
-## Repository layout
+## リポジトリ構成
 
-| Path | Description |
+| パス | 説明 |
 |---|---|
-| `modules/NN-*/` | The guide: one README per section, the manifests it uses, and the finished `main.go` |
-| `codelabs/` | Consolidated Codelabs edition (`en.md`, including optional labs appendix) and diagrams (`img/`) |
-| `qwiklabs/` | Consolidated Qwiklabs edition (`en.md`, pre-warmed core flow) and diagrams (`img/`) |
-| `app/` | Go code: `cmd/agent` (which you edit), `cmd/gateway`, `cmd/egressctl` |
-| `scripts/` | Scripts that `make` runs; `verify/` checks each section's end state |
-| `observability/` | Dashboard JSON, PodMonitoring, Prometheus UI, canned queries |
-| `optional/` | Post-workshop labs |
-| `instructor/` | Runbook (timings, cut lines, pre-event checks) and troubleshooting |
+| `modules/NN-*/` | ガイド: セクションごとの README、使用するマニフェスト、完成版の `main.go` |
+| `codelabs/` | 統合版 Codelabs エディション（`ja.md`、オプションラボ付録を含む）および図表（`img/`） |
+| `qwiklabs/` | 統合版 Qwiklabs エディション（`ja.md`、事前ウォームアップ済みコアフロー）および図表（`img/`） |
+| `app/` | Go コード: `cmd/agent`（あなたが編集）、`cmd/gateway`、`cmd/egressctl` |
+| `scripts/` | `make` が実行するスクリプト。`verify/` は各セクションの終了状態をチェックします |
+| `observability/` | ダッシュボード JSON、PodMonitoring、Prometheus UI、サンプルクエリ |
+| `optional/` | ワークショップ後ラボ |
+| `instructor/` | 進行手順書（タイムスケジュール、カットライン、事前確認）とトラブルシューティング |
 
-## Versions
-Substrate evolves quickly. The workshop pins a specific commit with `SUBSTRATE_REF` in `workshop.env`. It uses published images when
-you set `SUBSTRATE_IMAGE_REPO` and `SUBSTRATE_IMAGE_TAG`, and builds from source otherwise. The runbook lists the ref
-validated for the next event. This workshop requires GKE 1.37 or later, and `make preflight` rejects older versions.
+## バージョン
+Substrate は急速に進化しています。このワークショップでは `workshop.env` の `SUBSTRATE_REF` で特定のコミットを固定しています。`SUBSTRATE_IMAGE_REPO` と `SUBSTRATE_IMAGE_TAG` を設定すると公開済みイメージを使用し、設定しない場合はソースからビルドします。次回のイベントで検証済みのリファレンスはランブックに記載されています。このワークショップには GKE 1.37 以降が必要であり、`make preflight` はそれより古いバージョンを拒否します。
 
-## Clean up
-`make teardown` deletes the workshop's atespace, namespace, dashboards (the workshop dashboard and Substrate's three dashboards), and snapshots, while keeping your cluster,
-bucket, and Artifact Registry repository. It prompts for confirmation unless you set `YES=1`. Running `YES=1 scripts/teardown.sh --all`
-also deletes the bucket, the Artifact Registry repository, the
-project IAM bindings that `make gcp` created for the workshop namespace, and the snapshot transfer service account, but never deletes
-the GKE cluster. See [Wrap-up](modules/07-wrap-up/README.md#clean-up) for details.
+## クリーンアップ
+`make teardown` は、クラスタ、バケット、Artifact Registry リポジトリを残したまま、ワークショップの Atespace、ネームスペース、ダッシュボード（ワークショップダッシュボードと Substrate の 3 つのダッシュボード）、およびスナップショットを削除します。`YES=1` を設定しない限り確認プロンプトが表示されます。`YES=1 scripts/teardown.sh --all` を実行すると、バケット、Artifact Registry リポジトリ、`make gcp` がワークショップネームスペース用に作成したプロジェクト IAM バインディング、およびスナップショット転送サービスアカウントも削除されますが、GKE クラスタ自体は削除されません。詳細は [まとめ](modules/07-wrap-up/README.md#クリーンアップ) を参照してください。
 
-If the project exists only for this workshop, deleting the project is the simplest complete cleanup. Otherwise, run
-`make teardown ALL=1`, and then run `make delete-cluster`, which deletes the cluster's PersistentVolumeClaims first so their
-disks (including Substrate's Postgres volume) don't outlive the cluster. At an instructor-led event, check with your
-instructor before you delete a cluster that they provisioned.
+このワークショップ専用に作成したプロジェクトであれば、プロジェクトごと削除するのが最も簡単で完全なクリーンアップ方法です。そうでない場合は `make teardown ALL=1` を実行してから `make delete-cluster` を実行してください。これにより、クラスタの PersistentVolumeClaim が先に削除されるため、ディスク（Substrate の Postgres ボリュームを含む）がクラスタより長く残るのを防げます。インストラクター主導のイベントでは、インストラクターがプロビジョニングしたクラスタを削除する前に確認してください。
 
-## License and Disclaimers
+## ライセンスと免責事項
 
-This project is licensed under the Apache License, Version 2.0 — see [LICENSE](LICENSE) for details and [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
+このプロジェクトは Apache License, Version 2.0 の下でライセンスされています。詳細については [LICENSE](LICENSE)、コントリビューションガイドラインについては [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
 
-This project is intended for demonstration purposes only. It is not intended for use in a production environment.
+このプロジェクトはデモンストレーションのみを目的としています。本番環境での使用を意図したものではありません。
 
-Use of Google Cloud services in this workshop is subject to the [Google Cloud Terms of Service](https://cloud.google.com/terms) and the [Google Cloud Service Specific Terms](https://cloud.google.com/terms/service-terms).
+本ワークショップにおける Google Cloud サービスの利用には、[Google Cloud 利用規約](https://cloud.google.com/terms) および [Google Cloud サービス固有の利用規約](https://cloud.google.com/terms/service-terms) が適用されます。
 
-Eligibility for the [Google Open Source Software Vulnerability Rewards Program](https://bughunters.google.com/open-source-security) is determined by the [Google Open Source Software Vulnerability Reward Program Rules](https://bughunters.google.com/about/rules/open-source/google-open-source-software-vulnerability-reward-program-rules).
+[Google Open Source Software Vulnerability Rewards Program](https://bughunters.google.com/open-source-security) の対象資格は、[Google Open Source Software Vulnerability Reward Program Rules](https://bughunters.google.com/about/rules/open-source/google-open-source-software-vulnerability-reward-program-rules) によって決定されます。

@@ -1,91 +1,91 @@
 # AGENTS.md
 
-Context for AI coding agents working in `GoogleCloudPlatform/agent-substrate-workshop`.
+`GoogleCloudPlatform/agent-substrate-workshop` で作業する AI コーディングエージェント向けのコンテキストです。
 
-## Project Overview
+## プロジェクト概要
 
-Hands-on workshop repository for building, running, and governing stateful AI agent fleets on **Agent Substrate (`v1.0.0`)** on Google Kubernetes Engine (GKE).
+Google Kubernetes Engine（GKE）上の **Agent Substrate（`v1.0.0`）** でステートフルな AI エージェントフリートを構築、運用、ガバナンスするためのハンズオンワークショップリポジトリです。
 
-The repository is structured into two self-contained workshops:
-- **`intro/`**: *Untrusted Code on Secure Runtimes: Agent Substrate on Kubernetes* (Substrate fundamentals, Actor lifecycle, golden snapshots, suspend/resume, density/idle, and 10 advanced optional labs in `intro/optional/`).
-- **`gemini-platform/`**: *Enterprise AI Agents with Agent Substrate and Gemini platform on GKE* (ADK Go v2 SRE Triage Agent, Actor Boundary, Gemini Sessions, Gemini Memory Bank, Skill Registry, Agent Registry MCP & A2A, Agent Identity, Ingress `GCPAgentGateway`, Model Armor & Auth Manager 3LO, and OpenTelemetry GenAI traces & online evals).
+このリポジトリは、自己完結型の 2 つのワークショップで構成されています。
+- **`intro/`**: *信頼できないコードをセキュアなランタイムで実行: Kubernetes 上の Agent Substrate*（Substrate の基礎、Actor ライフサイクル、ゴールデンスナップショット、サスペンド/レジューム、高密度集積・アイドル管理、および `intro/optional/` の 10 個の上級オプションラボ）。
+- **`gemini-platform/`**: *GKE 上の Agent Substrate と Gemini platform によるエンタープライズ AI エージェント*（ADK Go v2 SRE トリアージエージェント、Actor 境界、Gemini Sessions、Gemini Memory Bank、Skill Registry、Agent Registry MCP & A2A、Agent Identity、Ingress `GCPAgentGateway`、Model Armor & Auth Manager 3LO、OpenTelemetry GenAI トレースとオンライン評価）。
 
-## Repository Layout
+## リポジトリ構成
 
 ```
 .
-├── intro/                 # Intro workshop: Substrate Fundamentals
-│   ├── app/               # Starter Go agent & gateway
-│   ├── modules/           # 8 core modules (00-setup .. 07-wrap-up)
-│   ├── optional/          # 10 post-workshop labs (A-env .. J-credential-injection)
-│   ├── codelabs/          # Consolidated Codelabs edition (claat)
-│   ├── qwiklabs/          # Google Skills / Qwiklabs edition (GKE004 & GKE005)
-│   ├── observability/     # Dashboards and monitoring manifests
-│   ├── instructor/        # Runbook and troubleshooting guide
-│   ├── scripts/           # Makefile automation & verification tests
-│   ├── Makefile           # Intro build and test orchestration
-│   ├── AGENTS.md          # Intro agent guide and sync contract
-│   └── README.md          # Intro curriculum landing page
-├── gemini-platform/       # Gemini platform workshop: Enterprise AI Agents on GKE
-│   ├── app/               # ADK Go v2 SRE triage agent, broker, & simulation binaries
-│   ├── modules/           # 8 core modules (00-setup .. 07-wrap-up)
-│   ├── codelabs/          # Consolidated Codelabs edition (claat)
-│   ├── qwiklabs/          # Google Skills / Qwiklabs edition (GKE006)
-│   ├── docs/              # ADRs (0001..0004) and architecture specifications
-│   ├── instructor/        # Runbook and troubleshooting guide
-│   ├── scripts/           # Makefile automation & verification tests
-│   ├── Makefile           # Gemini platform build and test orchestration
-│   ├── AGENTS.md          # Gemini platform agent guide and sync contract
-│   └── README.md          # Gemini platform curriculum landing page
-├── Makefile               # Top-level delegation (make test -> intro + gemini-platform)
-├── renovate.json          # Dependency tracking for intro/app/go.mod & gemini-platform/app/go.mod
-├── CONTRIBUTING.md        # Open-source contribution guidelines
-├── LICENSE                # Apache 2.0 license
-├── README.md              # Multi-workshop landing page
-└── AGENTS.md              # Top-level maintainer & AI agent instructions
+├── intro/                 # Intro ワークショップ: Substrate の基礎
+│   ├── app/               # スターター Go エージェント & ゲートウェイ
+│   ├── modules/           # 8 つのコアモジュール (00-setup .. 07-wrap-up)
+│   ├── optional/          # 10 個のワークショップ後オプションラボ (A-env .. J-credential-injection)
+│   ├── codelabs/          # 統合版 Codelabs エディション (claat)
+│   ├── qwiklabs/          # Google Skills / Qwiklabs エディション (GKE004 & GKE005)
+│   ├── observability/     # ダッシュボードとモニタリングマニフェスト
+│   ├── instructor/        # 進行手順書（ランブック）とトラブルシューティングガイド
+│   ├── scripts/           # Makefile 自動化スクリプト & 検証テスト
+│   ├── Makefile           # Intro ビルドおよびテストオーケストレーション
+│   ├── AGENTS.md          # Intro エージェントガイドと同期コントラクト
+│   └── README.md          # Intro カリキュラムのランディングページ
+├── gemini-platform/       # Gemini platform ワークショップ: GKE 上のエンタープライズ AI エージェント
+│   ├── app/               # ADK Go v2 SRE トリアージエージェント、ブローカー、シミュレーションバイナリ
+│   ├── modules/           # 8 つのコアモジュール (00-setup .. 07-wrap-up)
+│   ├── codelabs/          # 統合版 Codelabs エディション (claat)
+│   ├── qwiklabs/          # Google Skills / Qwiklabs エディション (GKE006)
+│   ├── docs/              # ADR (0001..0004) とアーキテクチャ仕様書
+│   ├── instructor/        # 進行手順書（ランブック）とトラブルシューティングガイド
+│   ├── scripts/           # Makefile 自動化スクリプト & 検証テスト
+│   ├── Makefile           # Gemini platform ビルドおよびテストオーケストレーション
+│   ├── AGENTS.md          # Gemini platform エージェントガイドと同期コントラクト
+│   └── README.md          # Gemini platform カリキュラムのランディングページ
+├── Makefile               # トップレベル委譲 (make test -> intro + gemini-platform)
+├── renovate.json          # intro/app/go.mod と gemini-platform/app/go.mod の依存関係トラッキング
+├── CONTRIBUTING.md        # オープンソース貢献ガイドライン
+├── LICENSE                # Apache 2.0 ライセンス
+├── README.md              # マルチワークショップのランディングページ
+└── AGENTS.md              # トップレベルのメンテナーおよび AI エージェント向け指示書
 ```
 
-## Branding & Hygiene Rules
+## ブランディングと衛生（ハイジーン）ルール
 
-- **Platform Branding**: Always use **Gemini platform** (never retired platform naming; keep technical DevSite Nomenclature tag `product:AgentPlatform` in `keywords:` frontmatter where required by DevSite).
-- **Personal Identifiers**: Never hardcode personal GKE cluster, project, org, or node names in docs, Makefiles, manifests, or scripts; derive defaults from `workshop.env`, `kubectl config current-context`, or `gcloud config get-value project`.
-- **Public Compute Terminology**: Never use internal compute terminology in public-facing prose, manifests, or comments (use "compute obtainability" where relevant).
+- **プラットフォームのブランディング**: 常に **Gemini platform** を使用してください（廃止されたプラットフォーム名称は使用しないでください。DevSite で必要な場合は `keywords:` フロントマターに技術的な DevSite Nomenclature タグ `product:AgentPlatform` を維持してください）。
+- **個人識別子**: ドキュメント、Makefile、マニフェスト、スクリプト内に個人の GKE クラスタ名、プロジェクト名、組織名、ノード名をハードコードしないでください。デフォルト値は `workshop.env`、`kubectl config current-context`、または `gcloud config get-value project` から導出してください。
+- **公開用コンピュート用語**: 公開ドキュメント、マニフェスト、コメントでは内部的なコンピュート用語を使用しないでください（該当する場合は「compute obtainability」を使用してください）。
 
-## Multi-Source Documentation Synchronization
+## マルチソース・ドキュメントの同期
 
-Workshop content across both tracks is maintained in three synchronized formats:
+両トラックのワークショップコンテンツは、次の 3 つの同期された形式で維持されています。
 
-1. **Modular sources of truth (`NN-*/README.md`, `img/*.svg`)**:
-   - Module titles use `# Title (NN min)` with subsections starting at `##` and diagram embeds at `../img/0N-*.svg`.
-   - Core modules end with a `Next: [...]` relative link.
-2. **DevSite Codelabs editions (`codelabs/en.md` + `codelabs/img/*.svg`)**:
-   - Starts with `claat` YAML frontmatter (`language:GoLang`, `product:AgentPlatform`).
-   - Contains a condensed `## Introduction`, core modules each followed by `Duration: MM:SS`, and an `## Appendix: Optional content` step ending with `### When you're done`.
-   - Rewrites diagram paths to `img/0N-*.svg`, omits `Next:` lines, links repository files via full GitHub URLs (`https://github.com/GoogleCloudPlatform/agent-substrate-workshop/blob/main/<workshop>/...`), and keeps zero `<...>` angle-bracket placeholders inside single-backtick inline code spans (`claat` sets `shouldEsc = false` inside inline `<code>` spans and strips `<...>` as raw HTML tags).
-   - Self-paced Setup (`modules/00-setup/README.md` & `codelabs/en.md`) must work in a fresh Google Cloud project and Cloud Shell without pre-warmed resources: persist `$(go env GOPATH)/bin` (after `go install github.com/google/ko@...`) and `$PWD/bin` in `~/.bashrc`; enable `container`, `monitoring`, `logging`, and `cloudtrace` APIs before `gcloud beta container clusters create`; pass `--disk-type pd-balanced --disk-size 100`; require uniform CPU platforms across nodes (warn against `e2-*` and document Ice Lake-pinned `n2-standard-4` / Skylake-pinned `n1-standard-4` fallbacks when `C3_CPUS` quota is unavailable); populate `workshop.env` from `workshop.env.example` via portable `sed` (no `-i`) and run `gcloud container clusters get-credentials`; and keep `make install-status` in its own code block before any `kubectl ate` or `.workshop/` inspection commands.
-3. **Google Skills / Qwiklabs editions (`qwiklabs/en.md` + `qwiklabs/img/*.svg`)**:
-   - Omits YAML frontmatter (starts directly with `# Title`), omits `Duration:` lines, and omits `## Appendix: Optional content` plus all references/links to optional overlays.
-   - Synchronized with `CloudVLab/gcp-devrel-content`:
-     - **Intro Workshop**: `labs/gke005-agent-substrate-intro` (and `labs/gke004-kubecon-2026`). Enforced by `intro/scripts/test/qwiklabs_test.sh`.
-     - **Gemini platform Workshop**: `labs/gke006-agent-substrate-platform`. Pre-provisions non-Substrate infrastructure in Terraform and `substrate-prewarm` Job, unpacks `.prewarm/gemini-platform-prewarm.tar.gz`, and omits `### Clean up`. Enforced by `gemini-platform/scripts/test/docs_sync_test.sh`.
+1. **モジュール式の信頼できる唯一の情報源（`NN-*/README.md`, `img/*.svg`）**:
+   - モジュールタイトルには `# タイトル (NN min)` を使用し、サブセクションは `##` から開始し、図表の埋め込みには `../img/0N-*.svg` を使用します。
+   - コアモジュールの末尾には `次へ: [...]` の相対リンクを置きます。
+2. **DevSite Codelabs エディション（`codelabs/ja.md` + `codelabs/img/*.svg`）**:
+   - `claat` YAML フロントマター（`language:GoLang`、`product:AgentPlatform`）で開始します。
+   - 簡潔な `## はじめに`、それぞれの後に `Duration: MM:SS` が続く各コアモジュール、および `### 完了後` で終わる `## 付録: オプションコンテンツ` ステップを含みます。
+   - 図表パスを `img/0N-*.svg` に書き換え、`次へ:` 行を省略し、リポジトリファイルへのリンクを完全な GitHub URL（`https://github.com/GoogleCloudPlatform/agent-substrate-workshop/blob/main/<workshop>/...`）にし、シングルバッククォートのインラインコードスパン内に `<...>` 山括弧プレースホルダーを一切含めないようにします（`claat` はインライン `<code>` スパン内で `shouldEsc = false` を設定し、`<...>` を生の HTML タグとして除去してしまうためです）。
+   - セルフペースのセットアップ（`modules/00-setup/README.md` および `codelabs/ja.md`）は、事前ウォームアップされたリソースがない新規の Google Cloud プロジェクトと Cloud Shell で動作する必要があります。`$(go env GOPATH)/bin`（`go install github.com/google/ko@...` の後）と `$PWD/bin` を `~/.bashrc` に永続化し、`gcloud beta container clusters create` の前に `container`、`monitoring`、`logging`、`cloudtrace` API を有効化し、`--disk-type pd-balanced --disk-size 100` を渡し、ノード間で均一な CPU プラットフォームを要求し（`e2-*` に対する警告を記載し、`C3_CPUS` クォータが利用できない場合の Ice Lake 固定 `n2-standard-4` / Skylake 固定 `n1-standard-4` フォールバックを明記する）、ポータブルな `sed`（`-i` なし）で `workshop.env.example` から `workshop.env` を作成して `gcloud container clusters get-credentials` を実行し、`kubectl ate` や `.workshop/` の検査コマンドより前の独立したコードブロックに `make install-status` を配置してください。
+3. **Google Skills / Qwiklabs エディション（`qwiklabs/ja.md` + `qwiklabs/img/*.svg`）**:
+   - YAML フロントマターを省略し（`# タイトル` から直接開始）、`Duration:` 行を省略し、`## 付録: オプションコンテンツ` およびオプションのオーバーレイへの参照・リンクをすべて省略します。
+   - `CloudVLab/gcp-devrel-content` と同期されています:
+     - **Intro ワークショップ**: `labs/gke005-agent-substrate-intro`（および `labs/gke004-kubecon-2026`）。`intro/scripts/test/qwiklabs_test.sh` で検証されます。
+     - **Gemini platform ワークショップ**: `labs/gke006-agent-substrate-platform`。Terraform および `substrate-prewarm` Job で非 Substrate インフラを事前プロビジョニングし、`.prewarm/gemini-platform-prewarm.tar.gz` を展開し、`### クリーンアップ` を省略します。`gemini-platform/scripts/test/docs_sync_test.sh` で検証されます。
 
-Whenever editing instructions, code blocks, or SVG diagrams in `modules/`, apply matching updates to `codelabs/` and `qwiklabs/`.
+`modules/` 内の手順、コードブロック、SVG 図表を編集した場合は、必ず `codelabs/` と `qwiklabs/` にも同じ更新を適用してください。
 
-## Testing & Quality Assurance
+## テストと品質保証
 
-Test suites are fully decoupled and can be run individually or together:
+テストスイートは完全に分離されており、個別またはまとめて実行できます。
 
 ```bash
-# Run tests across all workshops
+# 全ワークショップのテストを実行
 make test
 
-# Run Intro workshop test suite
+# Intro ワークショップのテストスイートを実行
 make -C intro test
 
-# Run Gemini platform workshop test suite
+# Gemini platform ワークショップのテストスイートを実行
 make -C gemini-platform test
 
-# Run Go race detector on workshop applications
+# ワークショップアプリケーションに対して Go レースディテクタを実行
 (cd intro/app && go test -race -count=1 ./...)
 (cd gemini-platform/app && go test -race -count=1 ./...)
 ```

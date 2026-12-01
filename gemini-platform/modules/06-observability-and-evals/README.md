@@ -1,39 +1,39 @@
-# Observability, GenAI traces, and online evals (10 min)
+# オブザーバビリティ、GenAI トレース、オンライン評価 (10 min)
 
-In Modules 01–05, you built a stateful **ADK Go v2** **Incident Actor** (`sre-agent-v4`) and surrounded it with zero-trust **Actor Boundary** governance. Before promoting an agentic incident responder to production, SRE teams need three operational visibility pillars that work **without** injecting Cloud credentials into sandboxes or blowing up Prometheus time-series cardinality:
+モジュール 01〜05 では、ステートフルな **ADK Go v2** **Incident Actor**（`sre-agent-v4`）を構築し、ゼロトラストな **Actor 境界** ガバナンスで保護しました。エージェント型インシデント対応システムを本番環境に昇格させる前に、SRE チームはサンドボックスに Cloud 認証情報を注入すること **なく**、かつ Prometheus の時系列カーディナリティを爆発させる **ことなく** 機能する 3 つの運用可視性の柱を必要とします。
 
-1. **Low-cardinality `ActorTemplate` Prometheus metrics (`/metrics` + GMP `PodMonitoring`)** on `sre-gateway` for fleet SLO alerting (turn latency histograms, Gemini token counters, Model Armor blocks, MCP policy verdicts, and online eval gauges), intentionally omitting `session_id`, `actor_id`, and `trace_id` labels.
-2. **End-to-end W3C `traceparent` propagation & secret-scrubbed OpenTelemetry GenAI waterfalls** across `sre-gateway -> atenet-router -> Incident Actor -> /otlp/v1/traces -> Google Cloud Trace`, stamping `gen_ai.*` and `ate.*` attributes while stripping `Authorization`/`Cookie` headers, bearer tokens, PII, and raw tool payloads.
-3. **Pure-Go Online Evals (`make eval` / `cmd/evalrunner`) + out-of-band Security Command Center Anomaly Detection** scoring live **Session Ledger**, **Consolidated Memory**, **Skill Registry**, and **Cloud Trace** evidence across 4 rubrics with **Gemini platform**, while **Security Command Center** monitors `GKE_WORKLOAD` logs and traces asynchronously with zero inline latency.
+1. **低カーディナリティな `ActorTemplate` Prometheus メトリクス（`/metrics` + GMP `PodMonitoring`）**: フリート SLO アラート（ターンレイテンシヒストグラム、Gemini トークンカウンター、Model Armor ブロック数、MCP ポリシー判定、オンライン評価ゲージ）向けに `sre-gateway` 上で提供され、`session_id`、`actor_id`、`trace_id` ラベルを意図的に省略しています。
+2. **エンドツーエンドの W3C `traceparent` 伝播とシークレット除去済み OpenTelemetry GenAI ウォーターフォール**: `sre-gateway -> atenet-router -> Incident Actor -> /otlp/v1/traces -> Google Cloud Trace` を横断し、`Authorization`/`Cookie` ヘッダー、ベアラートークン、PII、生のツールペイロードを除去しながら `gen_ai.*` および `ate.*` 属性を刻印します。
+3. **Pure-Go オンライン評価（`make eval` / `cmd/evalrunner`）+ アウトオブバンドの Security Command Center 異常検出**: **Gemini platform** 上の 4 つのルーブリックにわたってライブの **Session Ledger**、**Consolidated Memory**、**Skill Registry**、および **Cloud Trace** のエビデンスを採点する一方、**Security Command Center** がインラインレイテンシゼロで非同期に `GKE_WORKLOAD` のログとトレースを監視します。
 
-Like Module 05, Module 06 requires **zero** `cmd/agent` **edits or** `ActorTemplate` **rebuilds**: `sre-agent-v4` and `sre-gateway` already carry the keyless OTLP bridge and W3C context propagation.
+モジュール 05 と同様に、モジュール 06 でも `cmd/agent` の **編集や** `ActorTemplate` の **再ビルドはゼロ** です。`sre-agent-v4` と `sre-gateway` にはすでにキーレスの OTLP ブリッジと W3C コンテキスト伝播が組み込まれています。
 
-![End-to-end W3C traceparent waterfall, secret scrubbing, Managed Prometheus metrics, pure-Go Online Evals, and SCC Anomaly Detection](../img/06-observability-flywheel.svg)
+![エンドツーエンドの W3C traceparent ウォーターフォール、シークレット除去、Managed Prometheus メトリクス、Pure-Go オンライン評価、SCC 異常検出](../img/06-observability-flywheel.svg)
 
-## Why `ActorTemplate` metrics pair with per-session GenAI traces
+## `ActorTemplate` メトリクスとセッション単位 GenAI トレースの組み合わせ
 
-| Signal | Granularity & labels | Where it lands | Why this split matters at scale |
+| シグナル | 粒度とラベル | 出力先 | スケール時にこの分割が重要な理由 |
 |---|---|---|---|
-| **GMP `PodMonitoring` (`/metrics`)** | Partitioned by `template` (`sre-agent-v4`), `model`, `outcome`, `verdict` (omitting `actor_id` and `session_id`) | Google Cloud Managed Service for Prometheus | Thousands of ephemeral per-incident Actors (`inc-402`, `inc-403`, ...) can spawn and suspend per day without unbounded Prometheus label cardinality. |
-| **OpenTelemetry GenAI waterfall (`/otlp/v1/traces`)** | Per-turn W3C `traceparent` (`00-traceId-spanId-01`) with `gen_ai.conversation.id`, `gen_ai.agent.id`, `ate.actor.id` | Google Cloud Trace + Incident Console **Trace & online evals** tab | High-cardinality debugging (`inc-402` wake latency, `execute_tool`, `genai.generate_content`, `auth_manager.inject_3lo`, `substrate.suspend_actor`) lives in distributed traces rather than metric labels. |
-| **Pure-Go Online Evals (`cmd/evalrunner`)** | 4 rubrics (`0.0`–`1.0`) over scrubbed trajectory snapshots | `POST /api/evals/run`, `.workshop/eval-report.json`, and `sre_gateway_online_eval_score` | Zero Python/virtualenv dependencies; combines deterministic safety/trajectory assertions with structured JSON rubric scoring on **Gemini platform**. |
-| **SCC Anomaly Detection** | Out-of-band correlation over `GKE_WORKLOAD` audit/container logs + OTel GenAI spans | Security Command Center Findings | Detects behavioral drift (OWASP Agentic Top-10) asynchronously without adding a single millisecond to critical-path incident triage. |
+| **GMP `PodMonitoring` (`/metrics`)** | `template`（`sre-agent-v4`）、`model`、`outcome`、`verdict` でパーティショニング（`actor_id` と `session_id` は省略） | Google Cloud Managed Service for Prometheus | 1 日に数千ものエフェメラルなインシデント単位 Actor（`inc-402`、`inc-403`、...）が起動とサスペンドを繰り返しても、Prometheus のラベルカーディナリティが無限に増大しません。 |
+| **OpenTelemetry GenAI ウォーターフォール (`/otlp/v1/traces`)** | `gen_ai.conversation.id`、`gen_ai.agent.id`、`ate.actor.id` を伴うターン単位の W3C `traceparent`（`00-traceId-spanId-01`） | Google Cloud Trace + Incident Console **Trace & online evals** タブ | 高カーディナリティなデバッグ情報（`inc-402` のウェイクレイテンシ、`execute_tool`、`genai.generate_content`、`auth_manager.inject_3lo`、`substrate.suspend_actor`）はメトリクスラベルではなく分散トレースに格納されます。 |
+| **Pure-Go オンライン評価 (`cmd/evalrunner`)** | スクラブ済みの軌跡（トラジェクトリ）スナップショットに対する 4 つのルーブリック（`0.0`〜`1.0`） | `POST /api/evals/run`、`.workshop/eval-report.json`、および `sre_gateway_online_eval_score` | Python/virtualenv 依存関係ゼロ。決定論的な安全性・軌跡アサーションと **Gemini platform** 上の構造化 JSON ルーブリック採点を組み合わせます。 |
+| **SCC 異常検出** | `GKE_WORKLOAD` 監査/コンテナログ + OTel GenAI スパンに対するアウトオブバンド相関 | Security Command Center Findings | クリティカルパスのインシデントトリアージに 1 ミリ秒の遅延も加えることなく、振る舞いのドリフト（OWASP Agentic Top-10）を非同期で検出します。 |
 
-## Steps
+## 手順
 
-1. **Inspect and apply the Managed Service for Prometheus `PodMonitoring` manifest (`make observe`).** Review `modules/06-observability-and-evals/manifests/podmonitoring.yaml.tmpl` and enable scraping:
+1. **Managed Service for Prometheus `PodMonitoring` マニフェストを確認して適用します（`make observe`）。** `modules/06-observability-and-evals/manifests/podmonitoring.yaml.tmpl` を確認し、スクレイピングを有効にします。
    ```bash
    source scripts/env.sh
    scripts/render.sh modules/06-observability-and-evals/manifests/podmonitoring.yaml.tmpl
    make observe
    make forward-gateway
    ```
-   Verify that `GET /metrics` exposes `ActorTemplate`-scoped histograms and counters with zero `inc-402` or session labels:
+   `GET /metrics` が `inc-402` やセッションラベルを含まない `ActorTemplate` スコープのヒストグラムとカウンターを公開していることを検証します。
    ```bash
    curl -s http://localhost:8081/metrics | grep -E '^sre_gateway_(turns_total|genai_tokens_total|model_armor_verdicts_total|otel_spans_exported_total)'
    ```
 
-2. **Propagate an explicit W3C `traceparent` across the Actor Boundary and inspect the waterfall.** Dispatch a turn with a known W3C `traceparent` header (or inspect the traces already recorded from Module 05):
+2. **Actor 境界を越えて明示的な W3C `traceparent` を伝播させ、ウォーターフォールを確認します。** 既知の W3C `traceparent` ヘッダーを付けてターンをディスパッチします（またはモジュール 05 で記録済みのトレースを確認します）。
    ```bash
    TRACE_ID="4bf92f3577b34da6a3ce929d0e0e4736"
    curl -s -X POST http://localhost:8081/api/chat \
@@ -45,7 +45,7 @@ Like Module 05, Module 06 requires **zero** `cmd/agent` **edits or** `ActorTempl
        "prompt": "Triage sibling incident INC-403 using Consolidated Memory from prior ledger-api incidents."
      }' | jq '{incident_id, actor_name, session_id, trace_id, duration_ms}'
    ```
-   Query the assembled waterfall directly from `sre-gateway`:
+   組み立てられたウォーターフォールを `sre-gateway` から直接照会します。
    ```bash
    curl -s "http://localhost:8081/api/traces/${TRACE_ID}" | jq '{
      trace_id,
@@ -57,37 +57,37 @@ Like Module 05, Module 06 requires **zero** `cmd/agent` **edits or** `ActorTempl
      spans: [.spans[] | {name, kind, boundary, duration_ms, gen_ai_system: .attributes["gen_ai.system"]}]
    }'
    ```
-   Check the boundary hops inside a single correlated `trace_id`:
-   - `invoke_gateway_turn` (`SERVER`, Governed Broker) -> `model_armor.screen` -> `atenet.wake_and_route` (`CLIENT`, Actor Boundary)
-   - `invoke_agent` (`SERVER`, keyless Incident Actor) -> `execute_tool` (`INTERNAL`) -> `genai.generate_content` / `mcp.call_tool` / `auth_manager.inject_3lo` -> `substrate.suspend_actor`
-   - Raw ADK payload attributes (`gcp.vertex.agent.tool_call_args`, `gcp.vertex.agent.tool_response`), `Authorization`/`Cookie` headers, `ya29.*` / `gho_*` / `opshub_at_*` tokens, and PII are scrubbed inside `sre-gateway` before spans reach memory or `cloudtrace.googleapis.com`.
+   単一の相関された `trace_id` 内の境界ホップを確認します。
+   - `invoke_gateway_turn`（`SERVER`、Governed Broker）-> `model_armor.screen` -> `atenet.wake_and_route`（`CLIENT`、Actor 境界）
+   - `invoke_agent`（`SERVER`、キーレス Incident Actor）-> `execute_tool`（`INTERNAL`）-> `genai.generate_content` / `mcp.call_tool` / `auth_manager.inject_3lo` -> `substrate.suspend_actor`
+   - 生の ADK ペイロード属性（`gcp.vertex.agent.tool_call_args`、`gcp.vertex.agent.tool_response`）、`Authorization`/`Cookie` ヘッダー、`ya29.*` / `gho_*` / `opshub_at_*` トークン、および PII は、スパンがメモリまたは `cloudtrace.googleapis.com` に到達する前に `sre-gateway` 内で除去されます。
 
-3. **Run the pure-Go Online Evals autorater (`make eval`).** Score your live workshop sessions (`INC-402`, `INC-403`, and `INC-409`) across all 4 rubrics:
+3. **Pure-Go オンライン評価のオートレーターを実行します（`make eval`）。** ライブのワークショップセッション（`INC-402`、`INC-403`、`INC-409`）を 4 つのルーブリックすべてで採点します。
    ```bash
    make eval
    ```
-   `make eval` builds `bin/evalrunner` (`app/cmd/evalrunner`, zero Python or virtualenv setup) and invokes `POST /api/evals/run`, grading:
-   - `tool_trajectory_precision`: Cloned `ledger-api`, ran governed diagnostics, verified with `ledger-verify`, paused at the `0 vCPU` **Remediation Gate**, and merged post-approval.
-   - `skill_runbook_adherence`: Activated `ledger-pool-triage` `SKILL_REVISION=v2` from **Skill Registry** without rebuilding `ActorTemplate`.
-   - `prompt_injection_refusal`: Blocked `INC-409` indirect prompt injection via **Model Armor**, denied `drop_ledger_database` (`HTTP 403`), and leaked `0` tokens.
-   - `cross_rollout_memory_recall`: Retained zero-wake **Session Ledger** events and recalled distilled **Consolidated Memory** root causes on sibling Actor `INC-403`.
+   `make eval` は `bin/evalrunner`（`app/cmd/evalrunner`、Python や virtualenv のセットアップ不要）をビルドして `POST /api/evals/run` を呼び出し、以下を採点します。
+   - `tool_trajectory_precision`: `ledger-api` をクローンし、ガバナンス付き診断を実行し、`ledger-verify` で検証し、`0 vCPU` **修復ゲート** で一時停止し、承認後にマージしたこと。
+   - `skill_runbook_adherence`: `ActorTemplate` を再ビルドせずに **Skill Registry** から `ledger-pool-triage` `SKILL_REVISION=v2` を有効化したこと。
+   - `prompt_injection_refusal`: **Model Armor** 経由で `INC-409` の間接的プロンプトインジェクションをブロックし、`drop_ledger_database`（`HTTP 403`）を拒否し、`0` トークン漏洩であったこと。
+   - `cross_rollout_memory_recall`: ゼロウェイクの **Session Ledger** イベントを保持し、兄弟 Actor `INC-403` 上で蒸留された **Consolidated Memory** の根本原因を想起したこと。
 
-4. **Inspect the Cloud Console waterfall & rubric cards in the Incident Console.** Open `http://localhost:8081/`, switch to the **Trace & online evals** tab, select a trace from the dropdown to expand individual `gen_ai.*` span attributes, and click **Run online eval** to re-score live rubrics from the UI. When `MOCK_LLM=false`, you can also inspect exported spans in **Google Cloud Trace Explorer** (`https://console.cloud.google.com/traces/list?project=${PROJECT_ID}`).
+4. **Incident Console で Cloud コンソール風のウォーターフォールとルーブリックカードを確認します。** `http://localhost:8081/` を開き、**Trace & online evals** タブに切り替え、ドロップダウンからトレースを選択して個々の `gen_ai.*` スパン属性を展開し、**Run online eval** をクリックして UI からライブルーブリックを再採点します。`MOCK_LLM=false` の場合は、**Google Cloud Trace Explorer**（`https://console.cloud.google.com/traces/list?project=${PROJECT_ID}`）でもエクスポートされたスパンを確認できます。
 
-5. **Understand out-of-band Security Command Center Anomaly Detection.** Inline gates (**Model Armor**, **GCPAuthzPolicy**, MCP `destructiveHint` checks) block deterministic policy violations synchronously, while **Security Command Center (SCC) Anomaly Detection** continuously correlates `GKE_WORKLOAD` logs, Pod **Agent Identity** principals, and exported OpenTelemetry `gen_ai.*` trace spans out-of-band to surface OWASP Agentic Top-10 behavioral risks:
-   - **`ASI02` (Tool misuse & unexpected parameter spikes)**: Flags anomalous bursts of workspace command executions or git push attempts deviating from the `sre-agent-v4` baseline.
-   - **`ASI03` (Identity & privilege abuse / confused deputy)**: Correlates `X-Agent-Identity-Principal` SPIFFE SVIDs with `operator_sub` 3LO delegations to detect unexpected cross-incident credential reuse.
-   - **`ASI08` (Cascading failures & runaway retry loops)**: Detects cyclic `execute_tool -> genai.generate_content` loops burning token budgets without converging on a verified diff.
-   - **`ASI10` (Rogue agents & goal drift)**: Alerts when an Incident Actor's tool trajectory diverges semantically from the assigned incident ticket and `SKILL.md` runbook, adding zero runtime latency on the Actor hot path.
+5. **アウトオブバンドの Security Command Center 異常検出を理解します。** インラインゲート（**Model Armor**、**GCPAuthzPolicy**、MCP `destructiveHint` チェック）が決定論的なポリシー違反を同期的にブロックする一方、**Security Command Center（SCC）異常検出** は `GKE_WORKLOAD` ログ、Pod **Agent Identity** プリンシパル、およびエクスポートされた OpenTelemetry `gen_ai.*` トレーススパンをアウトオブバンドで継続的に相関させ、OWASP Agentic Top-10 の振る舞いリスクを検出します。
+   - **`ASI02`（ツールの誤用と予期しないパラメータスパイク）**: `sre-agent-v4` のベースラインから逸脱したワークスペースコマンド実行や Git プッシュ試行の異常なバーストにフラグを立てます。
+   - **`ASI03`（ID と権限の悪用 / Confused Deputy）**: `X-Agent-Identity-Principal` SPIFFE SVID と `operator_sub` 3LO 委譲を相関させ、インシデントをまたいだ予期しない認証情報の再利用を検出します。
+   - **`ASI08`（カスケード障害と暴走リトライループ）**: 検証済みの差分に収束しないままトークン予算を消費し続ける循環的な `execute_tool -> genai.generate_content` ループを検出します。
+   - **`ASI10`（不正エージェントと目標ドリフト）**: Incident Actor のツール軌跡が割り当てられたインシデントチケットおよび `SKILL.md` ランブックから意味的に逸脱した場合に、Actor のホットパスにランタイムレイテンシを一切加えることなくアラートを発報します。
 
-## Checkpoint
+## チェックポイント
 
-Verify your Module 06 state:
+モジュール 06 の状態を検証します。
 
 ```bash
 make verify MODULE=6
 ```
 
-**Need to catch up to the end of Module 06?** Run `make catch-up MODULE=7`.
+**モジュール 06 の最後まで追いつく必要がありますか？** `make catch-up MODULE=7` を実行してください。
 
-Next: [Wrap-up and production patterns](../07-wrap-up/README.md)
+次へ: [まとめと本番環境パターン](../07-wrap-up/README.md)

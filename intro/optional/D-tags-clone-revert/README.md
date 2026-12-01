@@ -1,26 +1,14 @@
-# Optional lab D — Tags, clone, revert (20 min)
+# オプションラボ D — タグ、クローン、リバート (20 分)
 
-> **Cluster impact:** Namespace-scoped. Works on `buddy` and a clone. It switches the gateway's idle-suspend off (`make idle-off`) and back on (`make idle-on`) at the end.
+> **クラスタへの影響:** Namespace スコープ。`buddy` とそのクローンに対して操作を行います。ゲートウェイのアイドルサスペンドを一度オフ（`make idle-off`）にし、最後に再びオン（`make idle-on`）にします。
 
-Starts from the end of Module 4 or later (`make catch-up MODULE=5` gets you a `buddy` actor on `agent-v3`
-if you skipped ahead).
+モジュール 4 以降の終了状態から開始します（先に進みすぎた場合は `make catch-up MODULE=5` で `agent-v3` 上の `buddy` Actor を用意できます）。
 
-A **tag** takes its own copy of an actor's external snapshot. Suspending the actor again — or deleting it —
-can't touch what the tag copied. You can create a new actor from a tag (**clone**) or send a diverged actor
-back to its own last snapshot (**revert**).
+**tag**（タグ）は、Actor の外部スナップショットの独自のコピーを取得します。その後に Actor を再度サスペンドしたり削除したりしても、タグがコピーした内容には一切影響しません。タグから新しい Actor を作成したり（**clone**）、状態が分岐した Actor を自分自身の最後のスナップショットへ戻したり（**revert**）することができます。
 
-> **Fact-checked against the substrate source** (`cmd/kubectl-ate/internal/cmd/tag.go`,
-> `revert_actor.go`, `actor.go` at `SUBSTRATE_REF`): `create tag` takes `--actor` and `-a/--atespace`, not a
-> snapshot fidelity — `--scope` here means the *tag's* visibility (`atespace` or `published`), not the
-> MEMORY/VOLUMES snapshot fidelity you set on a template. And `revert actor` takes **no `--tag` flag at
-> all**: it sends a crashed or running actor (or a paused actor with a node-local snapshot) back to **its own last external snapshot**, discarding
-> only the execution since then. See "What to notice" below for why that's actually the more useful demo.
+> **Substrate ソースコードでの事実確認**（`SUBSTRATE_REF` 時点の `cmd/kubectl-ate/internal/cmd/tag.go`、`revert_actor.go`、`actor.go`）: `create tag` が受け取るのは `--actor` と `-a/--atespace` であり、スナップショットフィデリティではありません。ここでの `--scope` はテンプレートに設定する MEMORY/VOLUMES のスナップショットフィデリティではなく、*タグの*公開範囲（`atespace` または `published`）を意味します。また、`revert actor` には **`--tag` フラグが一切ありません**。クラッシュした Actor または実行中の Actor（あるいはノードローカルのスナップショットを持つ一時停止中の Actor）を、それ以降の実行だけを破棄して**自分自身の最後の外部スナップショット**へ戻します。なぜそちらの方が実は実用的なデモになるのかについては、下の「注目ポイント」を参照してください。
 
-**First, turn off idle-suspend for this lab.** Module 5's gateway suspends any actor that's been idle
-for 3s, and a suspend *is* a new snapshot: it would overwrite buddy's "pineapple" snapshot with whatever
-buddy said last, and leave it SUSPENDED, a state `revert` refuses. `make idle-off` sets `IDLE_AFTER=0s` and
-restarts the gateway port-forward on localhost:8081 (the gateway pod rolls); `make idle-on` at the end puts
-it back.
+**まず、このラボのためにアイドルサスペンドをオフにします。** モジュール 5 のゲートウェイは 3 秒間アイドル状態が続いた Actor をサスペンドしますが、サスペンドは*新しいスナップショットの取得そのもの*です。つまり、`buddy` の「pineapple」スナップショットが `buddy` の最後の発言で上書きされ、さらに `revert` が拒否する `SUSPENDED` 状態になってしまいます。`make idle-off` は `IDLE_AFTER=0s` を設定して `localhost:8081` のゲートウェイポートフォワードを再起動します（ゲートウェイ Pod がロールします）。最後に `make idle-on` を実行して元に戻します。
 
 ```bash
 make idle-off             # also (re)starts the gateway port-forward; never hand-roll `kubectl port-forward &`
@@ -53,36 +41,21 @@ curl -s localhost:8081/actors/buddy/state | jq '{turns, bootID}'                
 
 make idle-on              # restore Module 5's IDLE_AFTER=3s
 ```
-With idle-suspend on, the diverge-then-revert above only works if both commands run within 3s: the
-suspender would snapshot "mango" first. That's the lesson of this lab from the other side: anything that
-suspends replaces the actor's one external snapshot, and only a tag keeps an older one.
+アイドルサスペンドがオンの状態で上記の「分岐してからリバート」を動かすには、両方のコマンドが 3 秒以内に実行される必要があります。さもなければ、サスペンダーが先に「mango」をスナップショットしてしまうからです。これがこのラボの裏側にある教訓です。サスペンドを行うものはすべて Actor の唯一の外部スナップショットを置き換えてしまうため、古いスナップショットを保持できるのはタグだけです。
 
-## What to notice
-- **Tag scope vs. snapshot fidelity are different knobs.** `--scope atespace|published` on a tag
-  controls who can read it (its own atespace, or any atespace via a published reference) — it does not
-  choose MEMORY vs. VOLUMES. Snapshot fidelity is set once, on the template, via `snapshotConfig.preferredFidelity`
-  (`agent-v3` uses `SNAPSHOT_FIDELITY_MEMORY`, from Module 4).
-- **A clone shares its past with the source** (same `bootID`, same conversation), exactly like the
-  golden-snapshot callout in Module 5 — except here the shared point is whatever moment you tagged, not the
-  template's golden snapshot. Anything that must be unique per actor (generated IDs, seeded randomness,
-  fetched credentials) has to be regenerated on the first request after the clone starts, not at boot.
-- **Revert is not "go to this tag."** It has no target snapshot argument — it discards a crashed or running
-  actor's current execution (or a paused actor's node-local snapshot) and drops it back to SUSPENDED against whatever external snapshot it
-  already has. That's still a real "undo," just scoped to "since the last suspend," not to an arbitrary
-  point in history. To revert to an arbitrary earlier point, delete the actor and clone a fresh one from a
-  tag instead — which is exactly what the clone step above did.
-- Revert rolls back **everything in the snapshot's fidelity**, including `/data` for a `VOLUMES`-fidelity template.
-- Use cases: checkpoints before risky tool calls, forking a conversation (clone), an "undo" for the last
-  turn or tool call (revert), and warm-starting many actors from one prepared state (clone, at scale — see
-  optional lab H).
+## 注目ポイント
+- **タグのスコープとスナップショットフィデリティは別の設定項目です。** タグの `--scope atespace|published` は誰がそれを読めるか（同じ Atespace 内か、公開参照経由で任意の Atespace からか）を制御するものであり、MEMORY と VOLUMES のどちらにするかを選ぶものではありません。スナップショットフィデリティはテンプレート作成時に `snapshotConfig.preferredFidelity` で一度だけ設定します（`agent-v3` はモジュール 4 で設定した `SNAPSHOT_FIDELITY_MEMORY` を使用します）。
+- **クローンは元の Actor と過去を共有します**（同じ `bootID`、同じ会話履歴）。これはモジュール 5 のゴールデンスナップショットの注記とまったく同じ仕組みですが、共有される時点がテンプレートのゴールデンスナップショットではなく、タグ付けした瞬間である点が異なります。Actor ごとに一意でなければならないもの（生成された ID、乱数シード、取得した認証情報）は、起動時ではなくクローン開始後の最初のリクエスト時に再生成する必要があります。
+- **リバートは「このタグに戻る」ではありません。** ターゲットのスナップショットを引数に取ることはなく、クラッシュまたは実行中の Actor の現在の実行（あるいは一時停止中の Actor のノードローカルスナップショット）を破棄し、すでに持っている外部スナップショットを使って `SUSPENDED` 状態へ戻します。それでも、履歴の任意の時点ではなく「最後のサスペンド以降」をスコープとした本格的な「取り消し（undo）」として機能します。過去の任意の時点へ戻したい場合は、Actor を削除して代わりにタグから新しい Actor をクローンします — まさに上記のクローン手順で行ったとおりです。
+- リバートは、**スナップショットのフィデリティに含まれるすべて**をロールバックします（`VOLUMES` フィデリティのテンプレートであれば `/data` も含まれます）。
+- ユースケース: リスクのあるツール呼び出し前のチェックポイント、会話の分岐（クローン）、直前のターンやツール呼び出しに対する「undo」（リバート）、および準備済みの 1 つの状態から多数の Actor をウォームスタートさせる用途（大規模なクローン — オプションラボ H を参照）。
 
-## Clean up
+## クリーンアップ
 ```bash
 kubectl ate delete actor buddy-2 -a workshop   # if it says "another operation is in progress", wait ~3s for idle-suspend to finish and retry
 kubectl ate delete tag knows-pineapple -a workshop
 ```
-(Delete the actor before the tag — an actor created from a tag borrows its snapshot until its own first
-suspend, and substrate doesn't yet stop you from deleting a tag out from under a clone that still needs it.)
+（タグより先に Actor を削除してください — タグから作成された Actor は自身の最初のサスペンドまでそのスナップショットを借用しており、Substrate はまだそれを必要とするクローンが存在する状態でタグを削除する操作を阻止しません。）
 
-## Next
-Back to [Module 7 — Wrap-up](../../modules/07-wrap-up/README.md) for the rest of the optional labs.
+## 次へ
+他のオプションラボについて[モジュール 7 — まとめ](../../modules/07-wrap-up/README.md)に戻ってください。

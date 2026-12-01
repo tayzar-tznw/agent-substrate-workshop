@@ -1,56 +1,55 @@
-# Enterprise AI Agents with Agent Substrate and Gemini platform on GKE
+# GKE 上の Agent Substrate と Gemini platform によるエンタープライズ AI エージェント
 
-Hands-on curriculum where platform and AI engineers build a stateful incident-response agent inside an isolated sandbox and govern it with managed enterprise state, catalog, security, and observability services.
+プラットフォームエンジニアおよび AI エンジニアが、隔離されたサンドボックス内でステートフルなインシデント対応エージェントを構築し、マネージドなエンタープライズ向け状態管理、カタログ、セキュリティ、およびオブザーバビリティの各サービスでガバナンスを適用するためのハンズオンカリキュラムです。
 
-## Language
+## 用語集
 
-### Runtime & Sandboxing
+### ランタイムとサンドボックス化
 
 **Incident Actor**:
-A stateful, isolated sandbox instance dedicated to investigating and staging remediations for a single production incident, capable of suspending to zero compute between turns.
-_Avoid_: Agent pod, worker container, stateless replica
+単一の本番インシデントの調査および修復パッチのステージングに特化した、ステートフルで隔離されたサンドボックスインスタンスです。ターン間でコンピュート消費ゼロ（`0 vCPU`）へサスペンドできます。
+_避けるべき表現_: Agent pod、worker container、stateless replica
 
 **Actor Boundary**:
-The trust and lifecycle perimeter separating a credential-free, snapshot-able Incident Actor from always-on identity, policy, and cloud platform services.
-_Avoid_: Pod boundary, cluster perimeter
+認証情報を持たずスナップショット可能な Incident Actor と、常時稼働する ID・ポリシー・クラウドプラットフォームサービスとを隔てる信頼およびライフサイクル境界です。
+_避けるべき表現_: Pod boundary、cluster perimeter
 
 **Governed Broker**:
-The always-on front-door and outbound proxy service outside the Actor Boundary that holds cryptographic agent identity, screens content, enforces tool policy, and attaches credentials on behalf of Incident Actors.
-_Avoid_: Sidecar, passthrough proxy, NAT gateway
+Actor Boundary の外側に位置する常時稼働のフロントドア兼アウトバウンドプロキシサービスです。暗号学的なエージェント ID を保持し、コンテンツをスクリーニングし、ツールポリシーを強制し、Incident Actor に代わって認証情報を付与します。
+_避けるべき表現_: Sidecar、passthrough proxy、NAT gateway
 
-**Golden Snapshot**:
-The shared baseline checkpoint of a warmed template from which every new Incident Actor restores on its first turn.
-_Avoid_: Base container image, cold boot state
+**Golden Snapshot**（ゴールデンスナップショット）:
+ウォーム状態になったテンプレートの共有ベースラインチェックポイントであり、すべての新しい Incident Actor は最初のターンでここから復元されます。
+_避けるべき表現_: Base container image、cold boot state
 
-### State, Catalog & Governance
+### 状態管理、カタログ & ガバナンス
 
 **Session Ledger**:
-The structured, cloud-managed record of an Incident Actor's turn events and state deltas that remains queryable while the Incident Actor is suspended and survives template upgrades.
-_Avoid_: Snapshot log, local transcript
+Incident Actor のターンイベントと状態デルタのクラウド管理された構造化レコードです。Incident Actor がサスペンド中でもクエリ可能であり、テンプレートのアップグレードをまたいで維持されます。
+_避けるべき表現_: Snapshot log、local transcript
 
 **Consolidated Memory**:
-Distilled root-cause and operational facts extracted asynchronously from Session Ledgers and recalled across template upgrades and peer Incident Actors.
-_Avoid_: Raw chat history, filesystem snapshot
+Session Ledger から非同期に抽出され、テンプレートのアップグレードやピア Incident Actor をまたいで呼び出される、蒸留された根本原因および運用ファクトです。
+_避けるべき表現_: Raw chat history、filesystem snapshot
 
 **Procedural Skill**:
-A versioned, SHA-256-verified operational runbook bundling instructions and deterministic diagnostic scripts that an Incident Actor pulls on demand at runtime without rebuilding its template.
-_Avoid_: Baked-in script, static prompt, container layer
+指示書と決定論的な診断スクリプトをバンドルした、バージョン管理済みかつ SHA-256 検証済みの運用ランブックです。Incident Actor はテンプレートを再構築することなく、実行時にオンデマンドでこれを取得します。
+_避けるべき表現_: Baked-in script、static prompt、container layer
 
 **Remediation Gate**:
-A human-in-the-loop approval checkpoint where an Incident Actor pauses and suspends to zero compute before executing a state-changing operational action.
-_Avoid_: Synchronous sleep, polling loop
+Incident Actor が状態を変更する運用アクションを実行する前に一時停止し、コンピュート消費ゼロへサスペンドする Human-in-the-Loop 承認チェックポイントです。
+_避けるべき表現_: Synchronous sleep、polling loop
 
-### Incident Environment & Experience
+### インシデント環境とエクスペリエンス
 
 **Target Service**:
-The live, intentionally degraded production microservice in the simulation namespace whose failure symptoms, telemetry, and source code the Incident Actor investigates and repairs.
-_Avoid_: Mock app, fixture stub
+シミュレーション Namespace 内で意図的に劣化させた状態で稼働している本番マイクロサービスです。Incident Actor はその障害症状、テレメトリ、およびソースコードを調査・修復します。
+_避けるべき表現_: Mock app、fixture stub
 
 **Operations Hub**:
-The self-contained source repository, incident ticket tracker, remediation tool endpoint, and OAuth provider against which Incident Actors clone code, read tickets, and submit human-approved fixes.
-_Avoid_: Mock backend, external SaaS stub
+自己完結型のソースリポジトリ、インシデントチケットトラッカー、修復ツールエンドポイント、および OAuth プロバイダーです。Incident Actor はこれに対してコードのクローン、チケットの読み取り、および人間が承認した修正の提出を行います。
+_避けるべき表現_: Mock backend、external SaaS stub
 
 **Incident Console**:
-The Google Cloud Console-modeled web interface exposed by the Governed Broker, pairing structured operational detail views with a docked conversational triage pane.
-_Avoid_: Consumer chat app, marketing dashboard
-
+Governed Broker が公開する Google Cloud Console スタイルの Web インターフェースです。構造化された運用詳細ビューと、ドッキングされた会話型トリアージペインを組み合わせています。
+_避けるべき表現_: Consumer chat app、marketing dashboard

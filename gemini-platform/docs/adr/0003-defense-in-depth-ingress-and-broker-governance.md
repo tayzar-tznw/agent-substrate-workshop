@@ -1,10 +1,10 @@
-# 3. Defense-in-Depth Governance Across Ingress `GCPAgentGateway` and Outbound `sre-gateway`
+# 3. Ingress `GCPAgentGateway` とアウトバウンド `sre-gateway` を組み合わせた多層防御ガバナンス
 
-Status: accepted
+ステータス: accepted
 
-Module 05 enforces governance across two complementary layers: declarative GKE **Agent Gateway** resources (`Gateway`, `GCPAgentGateway`, and `GCPAuthzPolicy` in `networking.gke.io/v1`) on the `CLIENT_TO_AGENT` ingress perimeter, paired with inline **Model Armor** (`SanitizeUserPrompt` / `SanitizeModelResponse`), **Agent Registry** MCP `readOnlyHint` / `destructiveHint` policy evaluation, and **Agent Identity Auth Manager** (`adk/v2/auth/gcp`) 3LO token injection inside `sre-gateway`'s outbound broker pipeline.
+モジュール 05 では、2 つの相補的なレイヤーにわたってガバナンスを強制します。すなわち、`CLIENT_TO_AGENT` Ingress 境界上の宣言的な GKE **Agent Gateway** リソース（`networking.gke.io/v1` の `Gateway`、`GCPAgentGateway`、および `GCPAuthzPolicy`）と、それに対をなす `sre-gateway` のアウトバウンドブローカーパイプライン内部でのインライン **Model Armor**（`SanitizeUserPrompt` / `SanitizeModelResponse`）、**Agent Registry** MCP `readOnlyHint` / `destructiveHint` ポリシー評価、および **Agent Identity Auth Manager**（`adk/v2/auth/gcp`）による 3LO トークン注入です。
 
-## Context & Rationale
+## 背景と根拠
 
-1. **Deterministic classroom behavior across GKE `1.37+` regions**: Standard L7 `Gateway/sre-ingress-gateway` (`gke-l7-regional-external-managed`) and `GCPAuthzPolicy/sre-ingress-authz-policy` (`<= 10` paths, `LoadBalancingScheme: EXTERNAL_MANAGED`) reconcile immediately for external HTTP `:80` traffic, while `GCPAgentGateway/sre-client-to-agent-gateway` attaches to internal `Gateway/sre-agent-gateway` (`gke-l7-rilb`) so `thetis` does not switch `sre-ingress-gateway`'s `AuthzPolicy` off `EXTERNAL_MANAGED`. Hosted controller translation of `policyProfile: CONTENT_AUTHZ` and `operations[].mcp` can vary by regional rollout flag, and full `AGENT_TO_ANYWHERE` egress requires GKE Ambient Networking + Secure Web Proxy (~15–20m cold setup).
-2. **Real cloud APIs, fast setup**: Calling the live **Model Armor** API against a provisioned `ModelArmorTemplate` and evaluating live **Agent Registry** tool annotations inside `sre-gateway` guarantees deterministic HTTP `403` / prompt-injection blocks (`INC-409` and unapproved destructive MCP tools) in `< 10` minutes of lab setup, while keeping Ambient Mesh + Secure Web Proxy as an optional overlay in `07-wrap-up`.
+1. **GKE `1.37+` リージョン全体での決定論的なクラスルーム動作**: 標準 L7 の `Gateway/sre-ingress-gateway`（`gke-l7-regional-external-managed`）と `GCPAuthzPolicy/sre-ingress-authz-policy`（パス数 `10` 以下、`LoadBalancingScheme: EXTERNAL_MANAGED`）は外部 HTTP `:80` トラフィックに対して即座にリコンサイルされます。一方、`GCPAgentGateway/sre-client-to-agent-gateway` は内部 `Gateway/sre-agent-gateway`（`gke-l7-rilb`）にアタッチされるため、`thetis` が `sre-ingress-gateway` の `AuthzPolicy` を `EXTERNAL_MANAGED` から切り替えてしまうことはありません。マネージドコントローラーによる `policyProfile: CONTENT_AUTHZ` や `operations[].mcp` の変換はリージョンごとのロールアウトフラグによって異なる場合があり、完全な `AGENT_TO_ANYWHERE` イグレスには GKE Ambient Networking + Secure Web Proxy（コールドセットアップに約 15〜20 分）が必要になります。
+2. **実際のクラウド API と高速なセットアップ**: プロビジョニング済みの `ModelArmorTemplate` に対してライブの **Model Armor** API を呼び出し、`sre-gateway` 内部でライブの **Agent Registry** ツールアノテーションを評価することで、ラボのセットアップ時間を `10` 分未満に抑えつつ決定論的な HTTP `403` / プロンプトインジェクションブロック（`INC-409` および未承認の破壊的 MCP ツール）を保証し、Ambient Mesh + Secure Web Proxy は `07-wrap-up` のオプションオーバーレイとして位置づけています。

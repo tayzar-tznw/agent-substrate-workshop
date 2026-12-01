@@ -1,33 +1,26 @@
-# How to Contribute
+# コントリビュート方法
 
-We'd love to accept your patches and contributions to this project.
+このプロジェクトへのパッチやコントリビューションを心より歓迎いたします。
 
-## Before you begin
+## はじめる前に
 
-### Sign our Contributor License Agreement
+### Contributor License Agreement への署名
 
-Contributions to this project must be accompanied by a
-[Contributor License Agreement](https://cla.developers.google.com/about) (CLA).
-You (or your employer) retain the copyright to your contribution; this simply
-gives us permission to use and redistribute your contributions as part of the
-project.
+このプロジェクトへのコントリビューションには、
+[Contributor License Agreement](https://cla.developers.google.com/about)（CLA）への同意が必要です。
+コントリビューションの著作権は引き続きあなた（またはあなたの雇用主）が保持し、CLA は本プロジェクトの一部としてそのコントリビューションを使用・再配布する許可を Google に付与するものです。
 
-If you or your current employer have already signed the Google CLA (even if it
-was for a different project), you probably don't need to do it again.
+あなたまたは現在の雇用主がすでに Google CLA に署名している場合（たとえ別のプロジェクト向けであっても）、再度署名する必要はおそらくありません。
 
-Visit <https://cla.developers.google.com/> to see your current agreements or to
-sign a new one.
+現在の契約状況の確認や新規の署名については、<https://cla.developers.google.com/> をご覧ください。
 
-### Review our Community Guidelines
+### コミュニティガイドラインの確認
 
-This project follows
-[Google's Open Source Community Guidelines](https://opensource.google/conduct/).
+このプロジェクトは、
+[Google オープンソース コミュニティ ガイドライン](https://opensource.google/conduct/) に準拠しています。
 
-## Contribution process
+## コントリビュートの手順
 
-### Code reviews
+### コードレビュー
 
-All submissions, including submissions by project members, require review. We
-use GitHub pull requests for this purpose. Consult
-[GitHub Help](https://help.github.com/articles/about-pull-requests/) for more
-information on using pull requests.
+プロジェクトメンバーによる提出を含め、すべての提出物にはレビューが必要です。この目的のために GitHub プルリクエストを使用します。プルリクエストの使用方法の詳細については、[GitHub ヘルプ](https://help.github.com/articles/about-pull-requests/) を参照してください。

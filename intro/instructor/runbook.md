@@ -1,62 +1,31 @@
-# Instructor runbook
+# インストラクター進行手順書（ランブック）
 
-**Current target:** `SUBSTRATE_REF=v1.0.0` (2026-11-06; not yet validated on a cluster). Last full cluster run: 2026-11-04 on `v1.0.0-rc.2`, GKE `1.37.1-gke.1697000` (Rapid, zonal, 2× `c3-standard-4`),
-published and source install modes (`make e2e` passed with real Gemini; optional labs A, B, and J passed end-to-end on the cluster). Published images are used by default from `ghcr.io/agent-substrate/substrate` (`v1.0.0`).
+**現在のターゲット:** `SUBSTRATE_REF=v1.0.0`（2026-11-06、クラスタ未検証）。前回のフルクラスタ実行: 2026-11-04、`v1.0.0-rc.2`、GKE `1.37.1-gke.1697000`（Rapid、ゾーンクラスタ、2× `c3-standard-4`）、published インストールモードおよび source インストールモード（実際の Gemini で `make e2e` が合格、オプションラボ A、B、J がクラスタ上でエンドツーエンドで合格）。デフォルトでは `ghcr.io/agent-substrate/substrate`（`v1.0.0`）の公開イメージが使用されます。
 
-## One week before
+## 1 週間前
 
-1. **Pick `SUBSTRATE_REF`**: the newest tag or commit that passes `make e2e` in **both** install modes,
-   against a scratch GCP project (not an attendee's).
-   - Published mode (default in `workshop.env.example`): `SUBSTRATE_IMAGE_REPO=ghcr.io/agent-substrate/substrate` and
-     `SUBSTRATE_IMAGE_TAG=${SUBSTRATE_REF}`, so `install-substrate.sh` runs
-     `ate-setup deploy ate-system --image-repo … --image-tag …` without building from source.
-   - Source mode: leave `SUBSTRATE_IMAGE_REPO`/`SUBSTRATE_IMAGE_TAG` empty in `workshop.env` — `install-substrate.sh`
-     clones `SUBSTRATE_REF` and builds `ate-setup`, `kubectl-ate`, `ateworker-gvisor`, and the Envoy dataplane from source.
-   - `make e2e` drives every module through `catch-up` + `verify` (`scripts/catch-up.sh $n && scripts/verify/$((n-1)).sh`
-     for n = 1..7). Run it start to finish in **each** mode; a pass in one mode does not imply a pass in the other,
-     since the worker image (`ateworker-gvisor`) comes from a different path in each. Run it with `bin/` on your
-     PATH (`export PATH="$PWD/bin:$PATH"`, as attendees do in Module 0), or `verify/00` fails its PATH check.
-   - Put the validated ref in `workshop.env.example`'s `SUBSTRATE_REF` and in `app/go.mod`
-     (`cd app && go get go.ate.dev/substrate@<ref> && go mod tidy`), since `ateapipb` (used by the
-     gateway, `egressctl`, and the idle-suspender) must speak the same protocol as the control plane you install.
-2. **Run the mock path too**: `MOCK_LLM=true make e2e`, so you know the whole workshop still works when Gemini is
-   unreachable (quota, a locked-down project, a flaky network) — the fallback attendees are told about in Module 4.
-   The gateway keeps that live `MOCK_LLM=true` afterwards; run `MOCK_LLM=false make gateway` to go back to Gemini.
-3. **Check external dependencies that drift independently of substrate:**
-   - `GEMINI_MODEL` (`workshop.env.example`, currently `gemini-3.8-flash`) is still served at `MODEL_LOCATION`
-     (currently `global`).
-   - `PROM_FRONTEND_IMAGE` (currently `gke.gcr.io/prometheus-engine/frontend:v0.15.3-gke.0`) is a current tag.
-4. **Re-check [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) releases.** If it has
-   gained auto suspend/resume or multi-sandbox-per-Pod, update the comparison table in
-   [Module 1](../modules/01-architecture/README.md) and the wrap-up table in
-   [Module 7](../modules/07-wrap-up/README.md).
-5. **For optional lab A** (`agent-substrate/env`) and **optional lab B** (`google/ax`): verify that their pinned commits
-   (`ENV_REF` and `AX_REF`) and `v1.0.0` patches (`optional/A-env/patch-env-v060.py` and `optional/B-ax/patch-ax-v040.py`) still build and pass unit tests against `SUBSTRATE_REF` (or drop the
-   patch once upstream `main` catches up to `SUBSTRATE_REF`).
-   **For optional lab H** (`moficodes/agent-swarm`, which must be public before the event): pick a commit whose `go.mod` substrate version is
-   exactly `SUBSTRATE_REF`. Its `hack/deploy.sh` refuses to deploy onto a cluster running any other version.
-   **For `ko`** (pinned to `github.com/google/ko@v0.19.1` in Setup and the preflight hint): bump the pin only to a release
-   whose `go.mod` Go version is at or below Cloud Shell's Go version.
-6. **Provision attendee projects and clusters.** Each attendee is Owner on their own GCP project, with a
-   bare GKE cluster that has, at creation:
-   - GKE **1.37+** (the minimum the workshop is validated on; `make preflight` rejects older). GKE 1.37 serves
-     `certificates.k8s.io/v1` (`ClusterTrustBundle` and `PodCertificateRequest`) by default, which Substrate
-     `v1.0.0` uses directly (`make preflight` checks that `v1` or `v1beta1` is served).
-   - **Workload Identity** and **managed OpenTelemetry** with `--managed-otel-scope=COLLECTION_AND_INSTRUMENTATION_COMPONENTS`.
-   - **Managed Prometheus** enabled (`--enable-managed-prometheus`) — Module 6's Prometheus UI reads through it.
-   - Machine type **`c3-standard-4`** (or `n2-standard-4 --min-cpu-platform="Intel Ice Lake"` / `n1-standard-4 --min-cpu-platform="Intel Skylake"` if `C3_CPUS` quota is unavailable; do **not** use `e2-*`, which mixes Intel and AMD CPU platforms across nodes and breaks cross-worker gVisor `MEMORY` snapshot restores), 100 GB `pd-balanced` boot disks, 2 nodes, **no node auto-upgrade**, **no spot/preemptible nodes** (an
-     upgrade or a spot reclaim mid-workshop disrupts running workers and loses whatever wasn't already snapshotted).
+1. **`SUBSTRATE_REF` の選定**: 一時的な検証用 GCP プロジェクト（参加者のプロジェクトではないもの）に対して、**両方**のインストールモードで `make e2e` に合格する最新のタグまたはコミットを選択します。
+   - Published モード（`workshop.env.example` のデフォルト）: `SUBSTRATE_IMAGE_REPO=ghcr.io/agent-substrate/substrate` および `SUBSTRATE_IMAGE_TAG=${SUBSTRATE_REF}` により、`install-substrate.sh` はソースからビルドせずに `ate-setup deploy ate-system --image-repo … --image-tag …` を実行します。
+   - Source モード: `workshop.env` で `SUBSTRATE_IMAGE_REPO`/`SUBSTRATE_IMAGE_TAG` を空のままにします。`install-substrate.sh` は `SUBSTRATE_REF` をクローンし、`ate-setup`、`kubectl-ate`、`ateworker-gvisor`、および Envoy データプレーンをソースからビルドします。
+   - `make e2e` は `catch-up` + `verify` を通じてすべてのモジュールを実行します（n = 1..7 に対して `scripts/catch-up.sh $n && scripts/verify/$((n-1)).sh`）。ワーカーイメージ（`ateworker-gvisor`）はモードごとに異なるパスから取得されるため、一方のモードでの合格は他方のモードの合格を意味しません。必ず**それぞれ**のモードで最初から最後まで実行してください。（参加者がモジュール 0 で行うように）`bin/` を PATH に通した状態で実行してください（`export PATH="$PWD/bin:$PATH"`）。そうしないと `verify/00` が PATH チェックで失敗します。
+   - 検証済みのリファレンスを `workshop.env.example` の `SUBSTRATE_REF` と `app/go.mod`（`cd app && go get go.ate.dev/substrate@REF && go mod tidy`）に設定します。（ゲートウェイ、`egressctl`、およびアイドルサスペンダーが使用する）`ateapipb` は、インストールするコントロールプレーンと同じプロトコルで通信する必要があるためです。
+2. **モックパスも実行する**: `MOCK_LLM=true make e2e` を実行し、Gemini に到達できない場合（クォータ超過、制限されたプロジェクト、不安定なネットワークなど。モジュール 4 で参加者に案内するフォールバック）でもワークショップ全体が動作することを確認します。実行後、ゲートウェイにはライブの `MOCK_LLM=true` が残るため、`MOCK_LLM=false make gateway` を実行して Gemini に戻してください。
+3. **Substrate とは独立して変動する外部依存関係を確認する:**
+   - `GEMINI_MODEL`（`workshop.env.example`、現在は `gemini-3.8-flash`）が引き続き `MODEL_LOCATION`（現在は `global`）で提供されていること。
+   - `PROM_FRONTEND_IMAGE`（現在は `gke.gcr.io/prometheus-engine/frontend:v0.15.3-gke.0`）が有効なタグであること。
+4. **[kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) のリリースを再確認する。** 自動サスペンド/レジュームや Pod あたりのマルチサンドボックス機能が追加された場合は、[モジュール 1](../modules/01-architecture/README.md) と [モジュール 7](../modules/07-wrap-up/README.md) の比較表を更新してください。
+5. **オプションラボ A**（`agent-substrate/env`）および **オプションラボ B**（`google/ax`）について: ピン留めされたコミット（`ENV_REF` および `AX_REF`）と `v1.0.0` パッチ（`optional/A-env/patch-env-v060.py` および `optional/B-ax/patch-ax-v040.py`）が `SUBSTRATE_REF` に対して引き続きビルドでき、単体テストに合格することを確認してください（アップストリームの `main` が `SUBSTRATE_REF` に追いついたらパッチを削除してください）。
+   **オプションラボ H**（`moficodes/agent-swarm`、イベント前に公開されている必要があります）について: `go.mod` の Substrate バージョンが正確に `SUBSTRATE_REF` であるコミットを選択してください。その `hack/deploy.sh` は他のバージョンを実行しているクラスタへのデプロイを拒否します。
+   **`ko` について**（セットアップとプリフライトのヒントでは `github.com/google/ko@v0.19.1` にピン留めされています）: ピン留めを更新するのは、その `go.mod` の Go バージョンが Cloud Shell の Go バージョン以下のリリースに対してのみにしてください。
+6. **参加者のプロジェクトとクラスタをプロビジョニングする。** 各参加者は自身の GCP プロジェクトのオーナーであり、作成時点で以下を備えた素の GKE クラスタを保持します。
+   - GKE **1.37+**（ワークショップが検証されている最小バージョン。これより古い場合は `make preflight` が拒否します）。GKE 1.37 はデフォルトで `certificates.k8s.io/v1`（`ClusterTrustBundle` および `PodCertificateRequest`）を提供しており、Substrate `v1.0.0` はこれを直接使用します（`make preflight` は `v1` または `v1beta1` が提供されているかチェックします）。
+   - **Workload Identity** および `--managed-otel-scope=COLLECTION_AND_INSTRUMENTATION_COMPONENTS` を指定した**マネージド OpenTelemetry**。
+   - **Managed Prometheus** の有効化（`--enable-managed-prometheus`） — モジュール 6 の Prometheus UI はこれを通じて読み取ります。
+   - マシンタイプ **`c3-standard-4`**（`C3_CPUS` クォータが利用できない場合は `n2-standard-4 --min-cpu-platform="Intel Ice Lake"` または `n1-standard-4 --min-cpu-platform="Intel Skylake"`。ノード間で Intel と AMD の CPU プラットフォームが混在し、ワーカーをまたぐ gVisor `MEMORY` スナップショットのリストアが壊れるため `e2-*` は**使用しない**でください）、100 GB の `pd-balanced` ブートディスク、2 ノード、**ノードの自動アップグレードなし**、**Spot/プリエンプティブルノードなし**（ワークショップ中のアップグレードや Spot の回収により実行中のワーカーが中断され、まだスナップショットが取られていない状態が失われます）。
 
-   `--managed-otel-scope` is a **beta** flag: plain `gcloud container clusters create` rejects it
-   (`unrecognized arguments`). Use `gcloud beta` (`gcloud components install beta` first).
+   `--managed-otel-scope` は**ベータ**フラグであるため、通常の `gcloud container clusters create` では拒否されます（`unrecognized arguments`）。`gcloud beta` を使用してください（先に `gcloud components install beta` を実行します）。
 
-   GKE no longer lets new customers create clusters with `--release-channel None` (the create fails with
-   `not enrolling clusters in a release channel is now only allowed for existing customers`), and a release
-   channel forces node auto-upgrade on. So pick the channel that serves 1.37 (`gcloud container get-server-config
-   --location us-central1-a --format="yaml(channels)"`; Rapid at the time of writing), then freeze upgrades with a
-   maintenance exclusion. `clusters create` has no exclusion flags, so it is a second command. `make preflight`
-   accepts an active `no_minor_or_node_upgrades` exclusion in place of `--no-enable-autoupgrade`. A zonal
-   cluster matching the list above:
+   GKE では新規顧客が `--release-channel None` でクラスタを作成できなくなっており（`not enrolling clusters in a release channel is now only allowed for existing customers` で作成が失敗します）、リリースチャネルを使用するとノードの自動アップグレードが強制的にオンになります。そのため、1.37 を提供するチャネルを選択し（`gcloud container get-server-config --location us-central1-a --format="yaml(channels)"`、執筆時点では Rapid）、メンテナンス除外（maintenance exclusion）でアップグレードを凍結します。`clusters create` には除外フラグがないため、2 つ目のコマンドとして実行します。`make preflight` は、`--no-enable-autoupgrade` の代わりに有効な `no_minor_or_node_upgrades` 除外を受け入れます。上記の条件を満たすゾーンクラスタの作成コマンドは次のとおりです。
    ```bash
    gcloud services enable container.googleapis.com monitoring.googleapis.com logging.googleapis.com cloudtrace.googleapis.com \
      --project "$PROJECT_ID"
@@ -72,73 +41,42 @@ published and source install modes (`make e2e` passed with real Gemini; optional
      --add-maintenance-exclusion-end "$(date -u -d '+2 days' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v+2d +%Y-%m-%dT%H:%M:%SZ)" \
      --add-maintenance-exclusion-scope no_minor_or_node_upgrades
    ```
-   Projects that still may create unenrolled clusters can use `--release-channel None --no-enable-autoupgrade`
-   instead and skip the exclusion.
-   With a regional `--location`, `--num-nodes` is per zone (2 × 3 zones = 6 nodes). Put the cluster's
-   location in each attendee's `workshop.env` as `CLUSTER_LOCATION`.
+   引き続き非登録（unenrolled）クラスタを作成できるプロジェクトでは、代わりに `--release-channel None --no-enable-autoupgrade` を使用して除外設定をスキップできます。
+   リージョナルな `--location` を指定した場合、`--num-nodes` はゾーンあたりのノード数になります（2 × 3 ゾーン = 6 ノード）。クラスタのロケーションを各参加者の `workshop.env` に `CLUSTER_LOCATION` として設定してください。
 
-   Send each attendee their `PROJECT_ID` and `CLUSTER_LOCATION` (the example above: `us-central1-a`); both are
-   required in `workshop.env`. Confirm they can `gcloud auth login` and reach the project before the day.
+   各参加者に `PROJECT_ID` と `CLUSTER_LOCATION`（上記の例では `us-central1-a`）を送付します。どちらも `workshop.env` に必須です。当日までに参加者が `gcloud auth login` を実行してプロジェクトにアクセスできることを確認してください。
 
-## Qwiklabs edition (`GKE004` / `GKE005`)
+## Qwiklabs エディション（`GKE004` / `GKE005`）
 
-In the Qwiklabs hands-on lab (`CloudVLab/gcp-devrel-content`, `labs/gke004-kubecon-2026/` and `labs/gke005-agent-substrate-intro/`), Terraform provisions a
-two-node `n1-standard-4` GKE cluster, GCP resources and Workload Identity IAM (`tf/gcp.tf`), dashboards
-(`tf/dashboards.tf`), and an in-cluster `substrate-prewarm` Job running `tf/scripts/bootstrap-substrate.sh` at lab
-startup. That bootstrapper clones this repository at `WORKSHOP_REF`, installs Agent Substrate `v1.0.0` with router
-patches, pre-pulls `ateworker-gvisor` onto the GKE nodes, builds `bin/egressctl`, and uploads
-`gs://<PROJECT_ID>-ate/.prewarm/workshop-prewarm.tar.gz` (`bin/{kubectl-ate,ko,egressctl}` +
-`.workshop/{worker-image,install-complete}`).
+Qwiklabs ハンズオンラボ（`CloudVLab/gcp-devrel-content` の `labs/gke004-kubecon-2026/` および `labs/gke005-agent-substrate-intro/`）では、Terraform が 2 ノードの `n1-standard-4` GKE クラスタ、GCP リソースと Workload Identity IAM（`tf/gcp.tf`）、ダッシュボード（`tf/dashboards.tf`）、およびラボ起動時に `tf/scripts/bootstrap-substrate.sh` を実行するクラスタ内 `substrate-prewarm` Job をプロビジョニングします。そのブートストラッパーはこのリポジトリを `WORKSHOP_REF` でクローンし、ルーターパッチ付きの Agent Substrate `v1.0.0` をインストールし、`ateworker-gvisor` を GKE ノードに事前プルし、`bin/egressctl` をビルドして、`gs://PROJECT_ID-ate/.prewarm/workshop-prewarm.tar.gz`（`bin/{kubectl-ate,ko,egressctl}` + `.workshop/{worker-image,install-complete}`）をアップロードします。
 
-- **Starting point & timing:** Learners unpack `.prewarm/workshop-prewarm.tar.gz` in Setup and inspect the control
-  plane in Module 1 (**Architecture tour**), saving roughly 15–20 minutes of cluster provisioning and Substrate
-  install time while leaving `app/cmd/agent/main.go` (`WORKSHOP(module-2)`) untouched and Modules 1–7 hands-on.
-- **Cross-repo compatibility:** Because Qwiklabs clones this repository at runtime and expects `SUBSTRATE_REF`,
-  `BUCKET_NAME`, `AR_REPO`, `NAMESPACE`, `ATESPACE`, `app/cmd/egressctl`, and `observability/dashboard.json` to align
-  with Terraform's pre-warmed `ate-system` state, test with `make test` (`scripts/test/qwiklabs_test.sh`) and keep
-  `qwiklabs/en.md` and `gcp-devrel-content` synchronized (and consider pinning `WORKSHOP_REF` and Task 1's
-  `git clone --branch` to an event tag before live delivery).
+- **開始点と所要時間:** 受講者はセットアップで `.prewarm/workshop-prewarm.tar.gz` を展開し、モジュール 1（**アーキテクチャツアー**）でコントロールプレーンを調査することで、クラスタのプロビジョニングと Substrate のインストールにかかる約 15〜20 分を節約しつつ、`app/cmd/agent/main.go`（`WORKSHOP(module-2)`）は未変更のまま残し、モジュール 1〜7 をハンズオンで実施します。
+- **クロスリポジトリの互換性:** Qwiklabs は実行時にこのリポジトリをクローンし、`SUBSTRATE_REF`、`BUCKET_NAME`、`AR_REPO`、`NAMESPACE`、`ATESPACE`、`app/cmd/egressctl`、および `observability/dashboard.json` が Terraform の事前ウォームアップ済み `ate-system` の状態と一致することを期待するため、`make test`（`scripts/test/qwiklabs_test.sh`）でテストし、`qwiklabs/ja.md` と `gcp-devrel-content` の同期を維持してください（また、本番実施前には `WORKSHOP_REF` と Task 1 の `git clone --branch` をイベントタグにピン留めすることを検討してください）。
 
-## Day of
+## 当日
 
-- Arrive with your own cluster already caught up: `make catch-up MODULE=7`. Use it to demo any step that fails
-  for the room, and as a known-good reference if an attendee's environment diverges.
-- Keep [`instructor/troubleshooting.md`](troubleshooting.md) open in a tab.
-- Confirm `make forward-router`, `make forward-gateway`, and `make prometheus-ui` all work from the room's
-  network (some corporate VPNs block the long-lived connections they depend on) — this is worth testing from
-  a guest-network laptop, not just your own, before the event.
+- 自身のクラスタをすでに追いつかせた状態（`make catch-up MODULE=7`）で臨んでください。会場で失敗したステップをデモしたり、参加者の環境が乖離した場合の既知の正常なリファレンスとして使用します。
+- [`instructor/troubleshooting.md`](troubleshooting.md) をタブで開いたままにしておきます。
+- 会場のネットワークから `make forward-router`、`make forward-gateway`、および `make prometheus-ui` がすべて動作することを確認してください（一部の企業 VPN ではこれらが依存する長時間接続がブロックされます）。これはイベント前に自分のマシンだけでなくゲストネットワークのノート PC からもテストしておく価値があります。
 
-## Timing (85 min) and talk track
+## 時間配分（85 分）とトークトラック
 
-| Module | Min | Say | Cut if behind |
+| モジュール | 分 | 伝えること | 遅れている場合の省略案 |
 |---|---|---|---|
-| 0 Setup | 10 | "The install runs in the background while we talk." | — |
-| 1 Architecture | 10 | Agents idle most of the time. Actors vs Pods. CRDs vs records. | Skip "Look around" for everyone but you |
-| 2 Hello actor | 15 | Golden snapshot = every actor's starting point. Create is cheap. | — |
-| 3 Suspend/resume | 12 | FULL vs DATA. The router hides resumes. Templates are immutable. | Part B logs step |
-| 4 Agent | 13 | No secrets in actors. Egress is deny-by-default. Presence vs cognition. | The `egress-open` comparison |
-| 5 Density & idle | 10 | Substrate doesn't know when you're idle; your front door does. | Step 4 (the 60s 503 demo): describe it instead |
-| 6 Observe | 12 | Platform metrics + product metrics. The 1–3 min lag. | Logs Explorer step |
-| 7 Wrap-up | 3 | Point everyone at labs A (`env`) and B (`google/ax`). | — |
+| 0 セットアップ | 10 | 「話している間にバックグラウンドでインストールが進みます。」 | — |
+| 1 アーキテクチャ | 10 | エージェントはほとんどの時間をアイドル状態で過ごす。Actor 対 Pod。CRD 対レコード。 | 講師以外の「周辺の確認」をスキップ |
+| 2 Hello actor | 15 | ゴールデンスナップショット = すべての Actor の出発点。作成は低コスト。 | — |
+| 3 サスペンド/レジューム | 12 | FULL 対 DATA。ルータがレジュームを隠蔽する。テンプレートはイミュータブル。 | Part B のログ手順 |
+| 4 エージェント | 13 | Actor 内にシークレットを置かない。Egress はデフォルト拒否。プレゼンス対認知。 | `egress-open` との比較 |
+| 5 高密度集積とアイドル | 10 | Substrate はいつアイドル状態になったかを知らない。フロントドア（ゲートウェイ）が判断する。 | ステップ 4（60 秒の 503 デモ）: 代わりに口頭で説明 |
+| 6 オブザーバビリティ | 12 | プラットフォームメトリクス + プロダクトメトリクス。1〜3 分の遅延。 | Logs Explorer の手順 |
+| 7 まとめ | 3 | 全員にラボ A（`env`）とラボ B（`google/ax`）を紹介する。 | — |
 
-That's 85 minutes with no slack. If a module runs long, take the "cut if behind" for that module rather than
-compressing the next one — Module 6 in particular needs its 1–3 minute Cloud Monitoring lag no matter how fast
-you talk.
+これは余裕時間なしの 85 分です。あるモジュールが長引いた場合は、次のモジュールを圧縮するのではなく、そのモジュールの「遅れている場合の省略案」を採用してください。特にモジュール 6 は、どれほど早口で話しても Cloud Monitoring の 1〜3 分の遅延を待つ必要があります。
 
-If someone falls more than one module behind, have them run `make catch-up MODULE=<current>` and keep going.
-Every module README starts from the previous module's verified end state (`make verify MODULE=<current - 1>`),
-which is exactly what `catch-up.sh <current>` produces.
+誰かが 2 モジュール以上遅れた場合は、`make catch-up MODULE=CURRENT` を実行してそのまま進んでもらってください。
+すべてのモジュール README は前のモジュールの検証済み終了状態（`make verify MODULE=CURRENT-1`）から開始するように書かれており、これはまさに `catch-up.sh CURRENT` が作り出す状態です。
 
-## After
+## 終了後
 
-Ask attendees to run `make teardown` (keeps their cluster, bucket, and Artifact Registry — only the in-cluster
-workshop state goes away), or `YES=1 scripts/teardown.sh --all` if the whole project is being torn down too
-(also deletes the bucket, the Artifact Registry repo, the snapshot transfer service account, and the
-workshop namespace's project IAM bindings `make gcp` created). Artifact Registry read access is granted on the
-workshop repo only, so no other cluster in the project loses image pulls. Neither
-one touches the GKE cluster (`make delete-cluster` deletes the cluster after releasing its PersistentVolumeClaims and their disks), and neither deletes Substrate's own `ate-system` Deployments/DaemonSets — but
-**`--all` leaves the already-running Substrate unable to actually work**: in source install mode its
-control-plane and worker images lived in the Artifact Registry repo that was just deleted, and the IAM grants
-that let `atelet`/`ateapi` write snapshots are gone too. If the project is being kept around rather than
-deleted outright, `--all` needs a full `make install` (or `make catch-up`) afterward before Substrate is usable
-again.
+参加者に `make teardown`（クラスタ、バケット、Artifact Registry は保持し、クラスタ内のワークショップ状態のみを削除）またはプロジェクト全体も破棄する場合は `YES=1 scripts/teardown.sh --all`（バケット、Artifact Registry リポジトリ、スナップショット転送サービスアカウント、および `make gcp` が作成したワークショップ Namespace のプロジェクト IAM バインディングも削除）を実行するよう案内してください。Artifact Registry の読み取りアクセス権はワークショップリポジトリのみに付与されているため、プロジェクト内の他のクラスタがイメージのプルを失うことはありません。どちらも GKE クラスタ自体には触れず（`make delete-cluster` は PersistentVolumeClaim とそのディスクを解放した後にクラスタを削除します）、Substrate 自身の `ate-system` Deployment/DaemonSet も削除しません。ただし、**`--all` を実行するとすでに稼働中の Substrate が実際に機能しなくなる状態になります**。source インストールモードではコントロールプレーンとワーカーのイメージが先ほど削除された Artifact Registry リポジトリにあり、`atelet`/`ateapi` にスナップショットの書き込みを許可していた IAM 権限も失われるためです。プロジェクトを完全に削除するのではなく保持し続ける場合、`--all` の後に Substrate を再び使えるようにするにはフルの `make install`（または `make catch-up`）が必要です。

@@ -1,75 +1,63 @@
-# Architecture tour (10 min)
+# アーキテクチャツアー (10 min)
 
-The goal of this section is to learn what each piece of Agent Substrate does before you use it. You inspect
-the live system while the installation finishes (`make install-status`).
+このセクションのゴールは、Agent Substrate を使用する前に、各パーツが何をするのかを学ぶことです。インストールが完了するのを待ちながら（`make install-status`）、稼働中のシステムを検査します。
 
-## Why not a Pod per agent?
+## なぜエージェントごとに Pod を立てないのか？
 
-An agent spends most of its life **waiting**: for a user, for a model, or for a tool. A Pod per agent
-reserves CPU and memory during all of that idle time, and deleting the Pod loses the agent's memory.
-Substrate runs agents as **actors**. An actor is a sandboxed process that Substrate can **suspend** (checkpointing it to Cloud Storage and
-freeing its slot) and **resume** on *any* worker, often in about a second, with its memory intact. A few worker Pods serve
-many actors.
+エージェントはその生涯の大半を、ユーザー、モデル、またはツールの応答を**待つ**ことに費やします。エージェントごとに Pod を割り当てると、そのアイドル時間中ずっと CPU とメモリを予約し続けることになり、Pod を削除するとエージェントのメモリが失われてしまいます。
+Substrate はエージェントを **Actor** として実行します。Actor はサンドボックス化されたプロセスであり、Substrate はメモリを保持したまま Actor を**サスペンド**（Cloud Storage にチェックポイント保存してスロットを解放）し、*任意の*ワーカー上で（多くの場合約 1 秒程度で）**レジューム**できます。少数のワーカー Pod で多数の Actor を処理できます。
 
-> **Comparison with [kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox):**
-> `agent-sandbox` is a separate project with no Substrate integration. It assigns each sandbox its own Pod.
+> **[kubernetes-sigs/agent-sandbox](https://github.com/kubernetes-sigs/agent-sandbox) との比較:**
+> `agent-sandbox` は Substrate との統合を持たない別プロジェクトであり、各サンドボックスに専用の Pod を割り当てます。
 >
-> | agent-sandbox | Agent Substrate | Difference |
+> | agent-sandbox | Agent Substrate | 違い |
 > |---|---|---|
-> | Sandbox (a Pod) | Actor (a process in a worker) | Many actors share a few workers |
-> | SandboxTemplate | ActorTemplate | Substrate takes a **golden snapshot** of the template |
-> | SandboxWarmPool | WorkerPool | Workers are generic; any worker runs any actor of a matching template |
-> | SandboxClaim | create / resume actor | Resume restores memory, not just disk |
-> | Suspend = scale to 0: the Pod is deleted, and the PVC is kept and reattached on resume | Suspend = checkpoint memory and disk to Cloud Storage | Many actors share a few generic workers, and a suspended actor resumes on *any* of them |
+> | Sandbox（1 つの Pod） | Actor（ワーカー内の 1 つのプロセス） | 多数の Actor が少数のワーカーを共有 |
+> | SandboxTemplate | ActorTemplate | Substrate はテンプレートの**ゴールデンスナップショット（Golden Snapshot）**を取得 |
+> | SandboxWarmPool | WorkerPool | ワーカーは汎用であり、どのワーカーでも一致するテンプレートのどの Actor でも実行可能 |
+> | SandboxClaim | Actor の作成 / レジューム | レジュームはディスクだけでなくメモリも復元 |
+> | Suspend = 0 へのスケール: Pod を削除し、PVC を保持してレジューム時に再アタッチ | Suspend = メモリとディスクを Cloud Storage にチェックポイント保存 | 多数の Actor が少数の汎用ワーカーを共有し、サスペンドされた Actor はそのうちの*任意の*ワーカーでレジューム可能 |
 >
-> Note the naming overlap: Substrate also has a `SandboxConfig` CRD, which configures gVisor and microVM runtimes.
+> 名前の重複に注意してください。Substrate にも `SandboxConfig` という CRD がありますが、これは gVisor および microVM ランタイムを設定するものです。
 >
-> **Where does [AX (`google/ax`)](https://github.com/google/ax) fit?**
-> Substrate is the **runtime and sandbox** layer: it isolates, snapshots, routes to, and suspends or resumes
-> actor processes across shared workers, without caring what runs inside them. **AX (Agent eXecutor)** is a higher-level,
-> `kubectl`-style **control plane** (`ax.io/v1alpha1`) built on top of Substrate. You declare a `Workspace` (Git repositories,
-> files, MCP servers, skills), a `Task` (image, command, resources), and a `Model`, and AX compiles them into the
-> Substrate `ActorTemplate` and `Actor` records that you build by hand from "Hello actor" through "Density and idle" ([optional lab B](../../optional/B-ax/README.md)
-> runs AX on this cluster).
+> **[AX (`google/ax`)](https://github.com/google/ax) はどこに位置づけられるのか？**
+> Substrate は**ランタイムとサンドボックス**のレイヤーです。内部で何が動いているかを気にすることなく、共有ワーカー全体で Actor プロセスの分離、スナップショット、ルーティング、およびサスペンド／レジュームを行います。**AX（Agent eXecutor）** は、Substrate の上に構築された、より高レベルの `kubectl` スタイルの**コントロールプレーン**（`ax.io/v1alpha1`）です。`Workspace`（Git リポジトリ、ファイル、MCP サーバー、スキル）、`Task`（イメージ、コマンド、リソース）、および `Model` を宣言すると、AX がそれらを「Hello Actor」から「高密度集積とアイドル管理」までであなたが手作業で構築する Substrate の `ActorTemplate` と `Actor` レコードにコンパイルします（[オプションラボ B](../../optional/B-ax/README.md) ではこのクラスタ上で AX を実行します）。
 
-## The pieces
+## コンポーネントの構成
 
-![Architecture diagram](../img/01-architecture.svg)
+![アーキテクチャ図](../img/01-architecture.svg)
 
-| Component | Job |
+| コンポーネント | 役割 |
 |---|---|
-| **ateapi** | The control API (gRPC). `kubectl ate` and your own code call it to create, suspend, resume, and delete actors. Creating an `ActorTemplate` also instructs `ateapi` to run that template's golden-snapshot actor once before the template becomes ready for use. |
-| **Postgres** | Stores Substrate's records: atespaces, templates, actors, workers, and tags. **These are not Kubernetes objects.** |
-| **atecontroller** | Reconciles `WorkerPool` CRDs into worker Pods (one Kubernetes `Deployment` per pool) and registers each Pod with `ateapi` as a Worker. |
-| **atelet** | Runs on each worker. Starts actors in a gVisor sandbox, and snapshots and restores them to and from Cloud Storage. |
-| **atenet-router** | The front door. Routes HTTP requests using the `ate-target-actor` header. If the target actor is suspended, the router **parks the request, resumes the actor, and then forwards the request**. |
-| **atenet-egress** | Proxies every outbound connection from an actor. **Denies traffic by default**; `EgressPolicy` opens specific destinations. |
-| **k8s-credential-provider** | Resolves `ate-secret://k8s.io/…` references from Kubernetes Secrets for `atenet-egress` when an `https` `EgressPolicy` rule injects headers (optional lab J). Denies access by default until you grant specific namespaces. |
-| **podcertcontroller** | Issues certificates so actors and components have cryptographic identities. Clients trust `ateapi` through a `ClusterTrustBundle`. |
-| **ate-idp-server** | Serves the public OIDC discovery document and JWKS that relying parties use to verify actor JWTs. |
+| **ateapi** | コントロール API（gRPC）。`kubectl ate` やあなた自身のコードがこれを呼び出して、Actor の作成、サスペンド、レジューム、削除を行います。`ActorTemplate` を作成すると、`ateapi` はテンプレートが使用可能になる前にそのテンプレートのゴールデンスナップショット用 Actor を一度実行するよう指示します。 |
+| **Postgres** | Substrate のレコード（atespace、テンプレート、Actor、ワーカー、タグ）を保存します。**これらは Kubernetes オブジェクトではありません。** |
+| **atecontroller** | `WorkerPool` CRD をワーカー Pod（プールごとに 1 つの Kubernetes `Deployment`）にリコンサイルし、各 Pod を Worker として `ateapi` に登録します。 |
+| **atelet** | 各ワーカー上で動作します。gVisor サンドボックス内で Actor を起動し、Cloud Storage との間でスナップショットと復元を行います。 |
+| **atenet-router** | フロントドアです。`ate-target-actor` ヘッダーを使用して HTTP リクエストをルーティングします。ターゲットの Actor がサスペンドされている場合、ルーターは**リクエストをパーク（一時停止）し、Actor をレジュームしてからリクエストを転送します**。 |
+| **atenet-egress** | Actor からのすべてのアウトバウンド接続をプロキシします。**デフォルトでトラフィックを拒否**し、`EgressPolicy` によって特定の宛先のみを開放します。 |
+| **k8s-credential-provider** | `https` の `EgressPolicy` ルールがヘッダーを注入する際（オプションラボ J）、`atenet-egress` のために Kubernetes Secret から `ate-secret://k8s.io/…` 参照を解決します。特定のネームスペースを許可するまでデフォルトでアクセスを拒否します。 |
+| **podcertcontroller** | Actor とコンポーネントが暗号学的 ID を持てるように証明書を発行します。クライアントは `ClusterTrustBundle` を通じて `ateapi` を信頼します。 |
+| **ate-idp-server** | 証明書利用者（relying party）が Actor の JWT を検証するために使用する公開 OIDC ディスカバリドキュメントと JWKS を配信します。 |
 
-**CRDs vs. records**
+**CRD とレコードの対比**
 
-| Kubernetes CRDs (`kubectl get`) | Substrate records (`kubectl ate get`) |
+| Kubernetes CRD (`kubectl get`) | Substrate レコード (`kubectl ate get`) |
 |---|---|
 | WorkerPool, SandboxConfig, CSIDriverConfig | Atespace, ActorTemplate, Actor, Worker, Tag |
 
-`EgressPolicy` is also a Substrate record, with one policy per actor (`kubectl ate get egress-policy NAME -a workshop`).
-In the "Make it an agent" section, you apply policies using the workshop's `egressctl` tool (built in the setup), which can apply a single policy
-file to every actor at once.
+`EgressPolicy` も Substrate レコードであり、Actor ごとに 1 つのポリシーが存在します（`kubectl ate get egress-policy NAME -a workshop`）。「エージェント化する」セクションでは、セットアップでビルドしたワークショップの `egressctl` ツールを使ってポリシーを適用します。このツールを使うと、1 つのポリシーファイルをすべての Actor に一度に適用できます。
 
-An **atespace** is Substrate's tenancy boundary for records, similar to a Kubernetes namespace but for actors.
-It is separate from a Kubernetes namespace. Your `WorkerPool` lives in the Kubernetes namespace `workshop`, and your actors live in the atespace `workshop`.
+**atespace** はレコードに対する Substrate のテナンシー境界であり、Kubernetes の namespace に似ていますが Actor 向けのものです。Kubernetes の namespace とは別物です。あなたの `WorkerPool` は Kubernetes namespace `workshop` にあり、あなたの Actor は atespace `workshop` に存在します。
 
-## Look around
+## 周囲を確認する
 
-First, confirm that the background installation from Setup has finished (re-run `make install-status` until it prints `Agent Substrate is ready`):
+まず、セットアップで開始したバックグラウンドインストールが完了していることを確認します（`Agent Substrate is ready` と出力されるまで `make install-status` を再実行してください）。
 
 ```bash
 make install-status                              # repeat until "Agent Substrate is ready"
 ```
 
-Once the installation is ready, inspect the control plane and cluster resources:
+インストールの準備ができたら、コントロールプレーンとクラスタリソースを検査します。
 
 ```bash
 kubectl -n ate-system get deploy,ds,sts,svc
@@ -82,23 +70,18 @@ kubectl ate get workers -n workshop              # none yet — "Hello actor" cr
 cat .workshop/worker-image                       # the worker build that matches your control plane
 ```
 
-Right after the installation finishes, you might see an extra `atenet-router` Pod in the `Terminating` state. That Pod is the previous instance draining:
-the installer patches the router with a longer parked-request budget and a 120-second grace period, which triggers a rolling update.
+インストール完了直後には、`Terminating` 状態の余分な `atenet-router` Pod が見えることがあります。これは前のインスタンスがドレイン中の Pod です。インストーラがルーターに対してパーク済みリクエスト予算の延長と 120 秒の猶予期間をパッチ適用したことでローリングアップデートがトリガーされるためです。
 
-Every `kubectl ate` command prints `Warning: no --token-file given; acting as the shared identity system:serviceaccount:ate-system:ate-client rather than as yourself. Pass --token-file to act as yourself.`
-That's expected in this workshop: without `--token-file`, `kubectl ate` acts as the shared `ate-client` ServiceAccount, which the
-installer makes a global owner so that the demos work.
+すべての `kubectl ate` コマンドは `Warning: no --token-file given; acting as the shared identity system:serviceaccount:ate-system:ate-client rather than as yourself. Pass --token-file to act as yourself.` を出力します。これはこのワークショップでは想定どおりの動作です。`--token-file` を指定しない場合、`kubectl ate` は共有の `ate-client` ServiceAccount として動作し、デモが機能するようにインストーラがこれをグローバルオーナーに設定しています。
 
-## What just happened
-- You inspected the control plane (`ateapi`, `atecontroller`, Postgres), the data plane (`atelet` in each worker, the router, and the egress proxy),
-  and the identity plumbing (`podcertcontroller`, `ClusterTrustBundle`).
-- The worker image must come from the **same build** as the control plane. The installation script
-  records this image in `.workshop/worker-image` so that your `WorkerPool` stays in sync.
+## 何が起きたのか
+- コントロールプレーン（`ateapi`、`atecontroller`、Postgres）、データプレーン（各ワーカー内の `atelet`、ルーター、エグレスプロキシ）、および ID 基盤（`podcertcontroller`、`ClusterTrustBundle`）を検査しました。
+- ワーカーイメージはコントロールプレーンと**同じビルド**から生成されている必要があります。インストールスクリプトはこのイメージを `.workshop/worker-image` に記録し、あなたの `WorkerPool` のバージョンが常に同期されるようにします。
 
-## Checkpoint
+## チェックポイント
 ```bash
 make verify MODULE=1
 ```
-**Stuck?** Run `make catch-up MODULE=2`.
+**行き詰まったら:** `make catch-up MODULE=2` を実行してください。
 
-Next: [Hello actor](../02-hello-actor/README.md)
+次へ: [Hello Actor](../02-hello-actor/README.md)

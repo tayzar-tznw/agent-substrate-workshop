@@ -1,49 +1,38 @@
-# Optional lab A — Agent environments with `agent-substrate/env` (30–45 min)
+# オプションラボ A — `agent-substrate/env` を使ったエージェント環境 (30〜45 分)
 
-> **Cluster impact:** Namespace-scoped. Adds the `ate-env` namespace, atespace and WorkerPool next to the workshop; nothing in `workshop` changes.
+> **クラスタへの影響:** Namespace スコープ。ワークショップの隣に `ate-env` namespace、Atespace、WorkerPool を追加します。`workshop` 内のリソースは一切変更されません。
 
-[`agent-substrate/env`](https://github.com/agent-substrate/env) gives an LLM (or you) a **sandboxed shell
-environment** that lives in a Substrate actor. You create it, run commands, read and write files, and let it
-sleep. It wakes up with its files intact (verify this on your cluster — see the note in step 2). It exposes a
-CLI, a Go client, a Python client, and a built-in **MCP** server.
+[`agent-substrate/env`](https://github.com/agent-substrate/env) は、Substrate Actor 内で動作する**サンドボックス化されたシェル環境**を LLM（またはあなた自身）に提供します。環境を作成し、コマンドを実行し、ファイルの読み書きを行い、スリープさせることができます。復帰時にはファイルがそのまま保持されています（自分のクラスタで確認してください — ステップ 2 の注記を参照）。CLI、Go クライアント、Python クライアント、および組み込みの **MCP** サーバーを公開しています。
 
-It's the pattern you built in Modules 4–5 (an always-on API in front of suspendable actors), productized.
+これはモジュール 4〜5 で構築したパターン（サスペンド可能な Actor の前段に常時稼働 API を配置する構成）を製品化したものです。
 
-> **env is alpha and pre-v1.** No tagged release of env (latest: `v0.0.10`) pins a substrate build close to
-> ours. This lab instead pins env at a specific commit on its `main` branch — see "Which env commit, and why"
-> below for the compatibility check we ran before choosing it.
+> **env はアルファ版かつ v1 未満です。** `env` のタグ付きリリース（最新: `v0.0.10`）には、私たちの Substrate ビルドに近いバージョンを固定しているものがありません。そのため、このラボでは `main` ブランチの特定コミットに `env` を固定しています。選択前に実施した互換性チェックについては、以下の「どの env コミットを使うか、およびその理由」を参照してください。
 
-## Which env commit, and why
+## どの env コミットを使うか、およびその理由
 
-Our `SUBSTRATE_REF` is `v1.0.0` (pinned in `app/go.mod` as `go.ate.dev/substrate v1.0.0`).
+このワークショップの `SUBSTRATE_REF` は `v1.0.0` です（`app/go.mod` に `go.ate.dev/substrate v1.0.0` として固定）。
 
-We checked every env tag and `main`:
+`env` のすべてのタグと `main` を確認した結果は次のとおりです:
 
-| env ref | substrate pin (`go.mod`) | compatibility with `v1.0.0` |
+| env ref | substrate 固定バージョン (`go.mod`) | `v1.0.0` との互換性 |
 |---|---|---|
-| `v0.0.7`–`v0.0.10` | `v0.0.0-20260717234919-a2d55e99e02e` (2026-07-17) | Pre-`v0.2.0` (`readyz`, `snapshotsConfig`) |
-| `2c780cd` | `go.ate.dev/substrate v0.5.1-0.20261018212731-ddb46651d605` (2026-10-18) | Matches `v1.0.0` with [`patch-env-v060.py`](./patch-env-v060.py) (`ServiceAccount/ate-env-api`, `ate-env manifest access-policy`, `workerSelector` without `sandboxConfig`, `ate.dev/v1` `WorkerPool`, `go.ate.dev/substrate/api/ateapi/v1`, cluster-default snapshot storage location, and integer `cpuMillicores`/`memoryBytes` limits) |
+| `v0.0.7`–`v0.0.10` | `v0.0.0-20260717234919-a2d55e99e02e` (2026-07-17) | `v0.2.0` より前（`readyz`、`snapshotsConfig`） |
+| `2c780cd` | `go.ate.dev/substrate v0.5.1-0.20261018212731-ddb46651d605` (2026-10-18) | [`patch-env-v060.py`](./patch-env-v060.py) を適用することで `v1.0.0` に一致（`ServiceAccount/ate-env-api`、`ate-env manifest access-policy`、`sandboxConfig` なしの `workerSelector`、`ate.dev/v1` `WorkerPool`、`go.ate.dev/substrate/api/ateapi/v1`、クラスタデフォルトのスナップショット保存先、および整数の `cpuMillicores`/`memoryBytes` 制限） |
 
-This lab pins `env` at:
+このラボでは `env` を次のコミットに固定します:
 
 ```
 ENV_REF=2c780cd94891c134cd10375a30a5e1e662ee2c2d   # env, 2026-10-18
 ```
 
-A small idempotent patch script ([`patch-env-v060.py`](./patch-env-v060.py)) updates the `ateapi`/`v1` imports, `ResourceRequirements`, and `SnapshotConfig` and bumps `go.ate.dev/substrate` to `v1.0.0`.
+小さなべき等パッチスクリプト（[`patch-env-v060.py`](./patch-env-v060.py)）により、`ateapi`/`v1` のインポート、`ResourceRequirements`、`SnapshotConfig` が更新され、`go.ate.dev/substrate` が `v1.0.0` に引き上げられます。
 
-## Two things to know before you start
+## 始める前に知っておくべき 2 つのこと
 
-- **The guest image ships almost nothing.** `ate-env-guest`'s container base is the official `bash` image
-  (Alpine + `bash`, from env's `.ko.yaml`). There is no `curl`, `python3`, or `pip` unless you change that
-  base image yourself. Step 3 below checks what's actually there and uses `wget` (part of Alpine's busybox)
-  instead of `curl` for the egress check. `pip`/PyPI access is still worth locking down for when *you* add a
-  Python-capable base image later — hence the policy in step 5.
-- **There's no `/work` directory.** The guest's filesystem and process root default to `/` (env's own
-  quickstart writes to paths like `/note.txt`), so this lab does the same. Don't assume a scratch directory
-  exists unless you create one.
+- **ゲストイメージにはほとんど何も含まれていません。** `ate-env-guest` のコンテナベースは公式の `bash` イメージ（Alpine + `bash`、env の `.ko.yaml` で指定）です。ベースイメージを自分で変更しない限り、`curl`、`python3`、`pip` は含まれていません。以下のステップ 3 で実際に含まれているものを確認し、egress チェックには `curl` の代わりに `wget`（Alpine の busybox の一部）を使用します。後から Python 対応のベースイメージを追加する場合に備えて、`pip`/PyPI へのアクセスを制限しておくことには依然として価値があります（ステップ 5 でポリシーを設定する理由はここにあります）。
+- **`/work` ディレクトリは存在しません。** ゲストのファイルシステムとプロセスルートのデフォルトは `/` です（env 自身のクイックスタートでも `/note.txt` のようなパスに書き込みます）。そのため、このラボでも同様にします。自分で作成しない限り、スクラッチディレクトリが存在すると仮定しないでください。
 
-## 1. Build and install (you build every image)
+## 1. ビルドとインストール（すべてのイメージを自分でビルド）
 
 ```bash
 source scripts/env.sh   # workshop.env into this shell (bash or zsh): KO_DOCKER_REPO, BUCKET_NAME, REPO_ROOT, …
@@ -72,13 +61,9 @@ kubectl ate get atespaces                                      # "ate-env" is li
 kubectl ate get actor-template default-template -a ate-env     # repeat until GOLDEN TAG is set (~20s)
 ```
 
-This creates a Kubernetes namespace `ate-env` (labeled `ate.dev/api-access: "true"`) with its own WorkerPool (`default-template-workerpool`, 2
-workers; it sets no Pod CPU or memory limits, so `kubectl ate get workers -n ate-env` shows each worker offering
-the whole node, unlike the workshop's 1-CPU workers from Module 5) and the `ate-env-api` Deployment, which plays the role of your gateway: it's the one always-on piece
-that proxies to the (suspendable) environment actors. `ate-env` itself is a plain Go binary — no image to
-build, no cluster access needed to run it, just an address to the API service.
+これにより、Kubernetes namespace `ate-env`（`ate.dev/api-access: "true"` ラベル付き）が作成され、専用の WorkerPool（`default-template-workerpool`、2 ワーカー。Pod の CPU やメモリ制限を設定しないため、モジュール 5 の 1-CPU ワーカーとは異なり `kubectl ate get workers -n ate-env` では各ワーカーがノード全体を提供しているように表示されます）と、ゲートウェイの役割を果たす `ate-env-api` Deployment（サスペンド可能な環境 Actor へプロキシする唯一の常時稼働コンポーネント）がデプロイされます。`ate-env` 自体はプレーンな Go バイナリであり、イメージのビルドもクラスタアクセスも不要で、API サービスへのアドレスだけで動作します。
 
-## 2. Use an environment
+## 2. 環境を使用する
 
 ```bash
 scripts/forward.sh ate-env-api ate-env svc/ate-env-api 7777 7777   # background port-forward; `make stop-forwards` stops it
@@ -91,12 +76,9 @@ kubectl ate get actors -a ate-env            # dev1 SUSPENDED
 ate-env dev1 shell 'cat /note.txt'       # auto-resumes; verify the file is still there
 ```
 
-> **Verify on your cluster:** env's `ActorTemplate` (from `manifest template` above) sets
-> `snapshotConfig.preferredFidelity: SNAPSHOT_FIDELITY_MEMORY`, so `/note.txt` (in the rootfs overlay) and
-> in-memory state survive the suspend even without an explicit `durableDir` volume (compare with Module 3's
-> `SNAPSHOT_FIDELITY_MEMORY` vs. `SNAPSHOT_FIDELITY_VOLUMES`).
+> **自分のクラスタで確認:** env の `ActorTemplate`（上記の `manifest template` で作成）は `snapshotConfig.preferredFidelity: SNAPSHOT_FIDELITY_MEMORY` を設定しているため、明示的な `durableDir` ボリュームがなくても `/note.txt`（rootfs オーバーレイ内）とメモリ上の状態がサスペンドをまたいで保持されます（モジュール 3 の `SNAPSHOT_FIDELITY_MEMORY` と `SNAPSHOT_FIDELITY_VOLUMES` の比較を参照）。
 
-## 3. Multiplexing
+## 3. 多重化（マルチプレキシング）
 
 ```bash
 for i in $(seq 1 10); do ate-env create env$i; ate-env env$i shell "echo env$i > /id"; ate-env suspend env$i; done
@@ -104,23 +86,19 @@ kubectl ate get actors -a ate-env
 ate-env env7 shell 'cat /id'
 ```
 
-Ten environments, two workers — the same density story as your swarm in Module 5.
+10 個の環境を 2 つのワーカーで実行しています — モジュール 5 のスウォームと同じ高密度集積の仕組みです。
 
-While a couple of these are still resuming, check what's actually in the guest image:
+そのうちのいくつかがまだレジュームしている間に、ゲストイメージ内に実際に何があるか確認しましょう:
 
 ```bash
 ate-env dev1 shell 'which curl python3 pip wget sh; cat /etc/os-release | head -2'
 ```
 
-Expect `curl`, `python3`, and `pip` to come back empty, and `wget` and `sh` to be found — see "Two things to
-know before you start" above.
+「始める前に知っておくべき 2 つのこと」で説明したとおり、`curl`、`python3`、`pip` は空で返り、`wget` と `sh` が見つかるはずです。
 
-## 4. Drive it over MCP
+## 4. MCP 経由で操作する
 
-The API exposes a built-in MCP server at `POST /v1alpha/envs/{id}/mcp` with tools `read_file`, `write_file`,
-and `shell` (`internal/mcp/tools.go` at `ENV_REF`; env's top-level README also lists `edit_file`, `glob`,
-and `grep`, but those aren't registered at this commit). It uses the MCP **Streamable HTTP** transport,
-which requires an `Accept` header naming both response formats it can produce, even for a plain JSON reply:
+API は `POST /v1alpha/envs/{id}/mcp` で組み込み MCP サーバーを公開しており、`read_file`、`write_file`、`shell` のツールを提供します（`ENV_REF` 時点の `internal/mcp/tools.go`。env のトップレベル README には `edit_file`、`glob`、`grep` も記載されていますが、このコミットでは登録されていません）。トランスポートには MCP の **Streamable HTTP** を使用するため、単純な JSON 応答であっても、生成可能な両方のレスポンス形式を指定する `Accept` ヘッダーが必要です:
 
 ```bash
 curl -s -X POST localhost:7777/v1alpha/envs/dev1/mcp \
@@ -131,13 +109,11 @@ curl -s -X POST localhost:7777/v1alpha/envs/dev1/mcp \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"shell","arguments":{"command":"cat /note.txt"}}}' | jq
 ```
 
-Point any MCP client at that URL (`http://localhost:7777/v1alpha/envs/dev1/mcp`) and your LLM gets a
-persistent, sandboxed, suspendable shell plus file tools.
+任意の MCP クライアントをその URL（`http://localhost:7777/v1alpha/envs/dev1/mcp`）に向けるだけで、LLM は永続的でサンドボックス化された、サスペンド可能なシェルとファイルツールを利用できるようになります。
 
-## 5. Lock down egress (env sets no policy)
+## 5. egress をロックダウンする（env はポリシーを設定しない）
 
-From the workshop you know an actor with no EgressPolicy has no outbound network at all. Give the sandboxes
-just PyPI, the way you'd lock down a real coding-agent sandbox:
+ワークショップで学んだとおり、EgressPolicy を持たない Actor にはアウトバウンドネットワークが一切許可されません。実際のコーディングエージェント用サンドボックスをロックダウンするように、PyPI だけへのアクセスを許可してみましょう:
 
 ```bash
 source scripts/ate-api.sh
@@ -149,33 +125,26 @@ ate-env dev1 shell '
 '
 ```
 
-`wget` stands in for `curl` here for the reason in "Two things to know before you start." Why
-`--no-check-certificate`? For `https` hostname rules, the egress gateway terminates TLS and presents a
-certificate it minted for `pypi.org`, which chains to the gateway's MITM CA (`egress-mitm.ate.dev`). The env
-template doesn't mount that CA ([lab J](../J-credential-injection/README.md)'s step 5 shows how, with a
-`systemInfo` trust-bundle volume), so a verifying client stops at `certificate verify failed`.
-Either way, what matters is the contrast between the two lines: pypi.org gets through the gateway, and
-example.com is refused.
+ここでは「始める前に知っておくべき 2 つのこと」で述べた理由により、`curl` の代わりに `wget` を使用しています。なぜ `--no-check-certificate` が必要なのでしょうか? `https` ホスト名ルールでは、egress ゲートウェイが TLS を終端し、`pypi.org` 用に発行した証明書（ゲートウェイの MITM CA `egress-mitm.ate.dev` にチェーンする証明書）を提示するためです。env テンプレートはその CA をマウントしていないため（[ラボ J](../J-credential-injection/README.md) のステップ 5 で `systemInfo` trust-bundle ボリュームを使ったマウント方法を紹介しています）、検証を行うクライアントは `certificate verify failed` で停止します。いずれにせよ、ここで重要なのは 2 行の対比です。`pypi.org` はゲートウェイを通過し、`example.com` は拒否されます。
 
-## 6. Find it on the dashboard
+## 6. ダッシュボードで確認する
 
-Same signals as Module 6, filtered to the `ate-env` atespace instead of `workshop`:
+モジュール 6 と同じシグナルを、`workshop` ではなく `ate-env` Atespace でフィルタリングして確認します:
 
 ```bash
 make prometheus-ui   # http://localhost:9090
 ```
 
-Paste into the Prometheus UI (or Cloud Console → Monitoring → Metrics Explorer → PromQL):
+Prometheus UI（または Cloud Console → Monitoring → Metrics Explorer → PromQL）に貼り付けてください:
 
-| Question | PromQL |
+| 確認項目 | PromQL |
 |---|---|
-| Fleet: worker state on env's pool | `max by ("ate.worker.state") ({"ate.workerpool.workers", "ate.workerpool.name"="default-template-workerpool", cluster="ate-cluster"})` |
-| Multiplexing: did ~10 envs ever need more than 2 workers? | `{"ate.workerpool.desired_workers", "ate.workerpool.name"="default-template-workerpool", cluster="ate-cluster"}` vs `{"ate.workerpool.ready_workers", "ate.workerpool.name"="default-template-workerpool", cluster="ate-cluster"}` |
-| Suspend/resume latency for envN | `histogram_quantile(0.95, sum by (le, "ate.actor.operation.name") (rate({"ate.actor.lifecycle.operation.duration_bucket", cluster="ate-cluster"}[5m])))` |
-| Did `ate-env envN shell` trigger a resume or join a warm one? | `sum by ("ate.router.resume") (rate({"atenet.router.route.duration_count", top_level_controller_name="atenet-router", cluster="ate-cluster"}[5m]))` |
+| フリート: env のプール上のワーカー状態 | `max by ("ate.worker.state") ({"ate.workerpool.workers", "ate.workerpool.name"="default-template-workerpool", cluster="ate-cluster"})` |
+| 多重化: 約 10 個の環境で 2 つ以上のワーカーが必要になったか? | `{"ate.workerpool.desired_workers", "ate.workerpool.name"="default-template-workerpool", cluster="ate-cluster"}` vs `{"ate.workerpool.ready_workers", "ate.workerpool.name"="default-template-workerpool", cluster="ate-cluster"}` |
+| envN のサスペンド/レジューム遅延 | `histogram_quantile(0.95, sum by (le, "ate.actor.operation.name") (rate({"ate.actor.lifecycle.operation.duration_bucket", cluster="ate-cluster"}[5m])))` |
+| `ate-env envN shell` はレジュームをトリガーしたか、それともウォーム状態の Actor に接続したか? | `sum by ("ate.router.resume") (rate({"atenet.router.route.duration_count", top_level_controller_name="atenet-router", cluster="ate-cluster"}[5m]))` |
 
-In Cloud Console → Logging → Logs Explorer, the per-actor view from Module 6 works the same way, just with
-the atespace swapped (ateapi writes it in `jsonPayload`, not `labels`):
+Cloud Console → Logging → Logs Explorer でも、モジュール 6 と同じ Actor ごとのビューが使えます。Atespace を入れ替えるだけです（ateapi は `labels` ではなく `jsonPayload` に書き込みます）:
 ```
 resource.type="k8s_container"
 resource.labels.cluster_name="ate-cluster"
@@ -183,23 +152,14 @@ resource.labels.namespace_name="ate-system"
 "Actor state changed"
 jsonPayload."ate.atespace"="ate-env"
 ```
-That's the whole `dev1`/`env1`…`env10` fleet suspending and resuming, next to the fleet you already built.
-The workshop's own Cloud Monitoring dashboard (`observability/dashboard.json`, applied in Module 0) and
-substrate's three dashboards (applied by `make dashboards`) are fixed to the `workshop` atespace and the
-`agents` WorkerPool, so they won't show `ate-env` traffic directly — use the ad hoc queries above for this
-atespace, the same way you used the Prometheus UI in Module 6 (if your `CLUSTER_NAME` in `workshop.env` is
-not `ate-cluster`, replace `ate-cluster` in the queries above).
+すでに構築したフリートの隣で、`dev1`/`env1`…`env10` フリート全体がサスペンドとレジュームを繰り返す様子が確認できます。ワークショップ独自の Cloud Monitoring ダッシュボード（`observability/dashboard.json`、モジュール 0 で適用）と Substrate の 3 つのダッシュボード（`make dashboards` で適用）は `workshop` Atespace と `agents` WorkerPool に固定されているため、`ate-env` のトラフィックを直接表示することはできません。この Atespace については、モジュール 6 で Prometheus UI を使ったのと同じように上記のアドホッククエリを使用してください（`workshop.env` の `CLUSTER_NAME` が `ate-cluster` でない場合は、上記クエリの `ate-cluster` を置き換えてください）。
 
-## Read the code
+## コードを読む
 
-- `cmd/ate-env/manifest.go`: how env generates its namespace, WorkerPool, `ServiceAccount/ate-env-api`, and API Deployment/Service, plus
-  the separate `manifest access-policy` and `manifest template` subcommands. Compare it with your own
-  Module 2 manifests — `buildWorkerPool` labels the WorkerPool `ate-env/workerpool: default-template-workerpool`, and `buildActorTemplate` sets the matching `workerSelector` so env's actors run on `default-template-workerpool` rather than the workshop's `agents` pool.
-- `internal/ate/client.go`: a second production ateapi client — TLS, a re-read-on-every-call bearer token
-  file, and the same `ate-target-actor` router header your gateway sets. Compare its `fileTokenCreds` with
-  `app/internal/ateclient`'s `fileToken`: same idea, independently written.
+- `cmd/ate-env/manifest.go`: env が namespace、WorkerPool、`ServiceAccount/ate-env-api`、API Deployment/Service をどのように生成するか、また個別の `manifest access-policy` と `manifest template` サブコマンドについて確認できます。モジュール 2 で自分で作成したマニフェストと比較してください — `buildWorkerPool` は WorkerPool に `ate-env/workerpool: default-template-workerpool` というラベルを付け、`buildActorTemplate` は一致する `workerSelector` を設定して、env の Actor がワークショップの `agents` プールではなく `default-template-workerpool` 上で実行されるようにしています。
+- `internal/ate/client.go`: 2 つ目の本番向け ateapi クライアント実装です — TLS、呼び出しごとに再読み込みするベアラー トークンファイル、およびあなたのゲートウェイと同じ `ate-target-actor` ルーターヘッダーを使用しています。その `fileTokenCreds` を `app/internal/ateclient` の `fileToken` と比較してみてください。同じアイデアを独立して実装したものです。
 
-## Clean up
+## クリーンアップ
 
 ```bash
 for e in dev1 $(seq -f 'env%g' 1 10); do ate-env delete "$e"; done
@@ -209,6 +169,6 @@ ate-env manifest --api-image x --worker-image x | kubectl delete -f - --ignore-n
 make stop-forwards   # stops step 2's ate-env-api forward (and the workshop's other port-forwards)
 ```
 
-## Next
+## 次へ
 
-Continue to [Optional lab B — Declarative tasks and workspaces with `google/ax`](../B-ax/README.md) (which embeds `env`'s guest gRPC server inside `ax-task-runner` to power `ax ssh`), or back to [Module 7 — Wrap-up](../../modules/07-wrap-up/README.md) for the rest of the optional labs.
+続けて[オプションラボ B — `google/ax` による宣言的タスクとワークスペース](../B-ax/README.md)（`ax ssh` を動かすために `ax-task-runner` 内に `env` のゲスト gRPC サーバーを組み込んでいます）に進むか、他のオプションラボについて[モジュール 7 — まとめ](../../modules/07-wrap-up/README.md)に戻ってください。

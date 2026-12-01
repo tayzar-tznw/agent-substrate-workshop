@@ -1,110 +1,85 @@
-# Observe the fleet (12 min)
+# フリートのオブザーバビリティ (12 min)
 
-The goal of this section is to answer "what is my fleet doing?" in three ways: live PromQL queries, Google Cloud console dashboards, and
-per-actor logs. You use both Substrate's built-in telemetry and your application's metrics.
+このセクションのゴールは、「自分のフリートは今何をしているのか？」という問いに、ライブの PromQL クエリ、Google Cloud コンソールのダッシュボード、および Actor ごとのログという 3 つの方法で答えられるようにすることです。Substrate 組み込みのテレメトリとアプリケーション自身のメトリクスの両方を使用します。
 
-![Observability flow](../img/06-observe.svg)
+![オブザーバビリティのフロー](../img/06-observe.svg)
 
-Two metric sources flow into a single store:
-- **Substrate** exports OpenTelemetry metrics through GKE's managed collector. Because its metric names contain dots
-  (for example, `ate.workerpool.workers`), PromQL queries quote them inside braces: `{"ate.workerpool.workers"}`.
-- **Your gateway** exposes Prometheus metrics on `/metrics`. A `PodMonitoring` resource instructs Google Cloud Managed Service for Prometheus to scrape that endpoint.
+2 つのメトリクスソースが単一のストアに流れ込みます。
+- **Substrate** は GKE のマネージドコレクター経由で OpenTelemetry メトリクスをエクスポートします。メトリクス名にドットが含まれているため（例: `ate.workerpool.workers`）、PromQL クエリでは中括弧と引用符で囲みます: `{"ate.workerpool.workers"}`。
+- **あなたのゲートウェイ**は `/metrics` で Prometheus メトリクスを公開しています。`PodMonitoring` リソースが Google Cloud Managed Service for Prometheus にそのエンドポイントをスクレイプするよう指示します。
 
-Both sources write to Cloud Monitoring, so you can query them together using PromQL.
+どちらのソースも Cloud Monitoring に書き込まれるため、PromQL を使用して一緒にクエリできます。
 
-## Steps
+## 手順
 
-1. **Scrape the gateway and start the Prometheus UI.**
+1. **ゲートウェイをスクレイプし、Prometheus UI を起動する。**
    ```bash
    cat observability/podmonitoring.yaml
    make observe
    make prometheus-ui          # opens http://localhost:9090 (in Cloud Shell: Web Preview > Change port > 9090)
    ```
-2. **Generate traffic.** In a second terminal (`cd` into your workshop checkout first if a new tab starts in `$HOME`), send bursty chat traffic across the swarm for 3 minutes:
+2. **トラフィックを生成する。** 2 つ目のターミナル（新しいタブが `$HOME` で開く場合は、先にワークショップのチェックアウトディレクトリに `cd` してください）で、スウォーム全体にバースト的なチャットトラフィックを 3 分間送信します。
    ```bash
    source scripts/env.sh     # in the new terminal, from agent-substrate-workshop/intro: puts bin/ (kubectl ate) on PATH
    make load
    ```
-3. **Run queries in the Prometheus UI** (`http://localhost:9090` → **Graph**, or Web Preview `:9090` in Cloud Shell). More queries
-   are in [observability/queries.md](../../observability/queries.md). Copy each query below (if your `CLUSTER_NAME` in `workshop.env` isn't
-   `ate-cluster`, replace `cluster="ate-cluster"` to match):
-   - **How many workers are busy vs. idle?** `max by ("ate.worker.state") ({"ate.workerpool.workers", "ate.workerpool.name"="agents", cluster="ate-cluster"})`
-     (Use `max` rather than `sum` because each `ateapi` replica reports the entire pool.) A busy worker appears as `partial` rather than
-     `at_capacity` because the state counts actor slots (`1` of the default `1000`), not CPU utilization.
-   - **How often did the router resume a suspended actor?** `sum by ("ate.router.resume") (rate({"atenet.router.route.duration_count", top_level_controller_name="atenet-router", cluster="ate-cluster"}[2m]))`
-   - **How long does a resume take?** `histogram_quantile(0.95, sum by (le, "ate.actor.operation.name") (rate({"ate.actor.lifecycle.operation.duration_bucket", cluster="ate-cluster"}[5m])))`
-   - **What are the chat turn outcomes and active actor counts?** `sum by (outcome) (rate(workshop_chat_turns_total{cluster="ate-cluster"}[2m]))`
-     and `max(workshop_actors_awake{cluster="ate-cluster"})`
+3. **Prometheus UI でクエリを実行する**（`http://localhost:9090` → **Graph**、または Cloud Shell のウェブプレビュー `:9090`）。その他のクエリは [observability/queries.md](../../observability/queries.md) にあります。以下の各クエリをコピーして実行してください（`workshop.env` の `CLUSTER_NAME` が `ate-cluster` でない場合は、一致するように `cluster="ate-cluster"` を置き換えてください）。
+   - **ビジー状態とアイドル状態のワーカーはそれぞれ何台あるか？** `max by ("ate.worker.state") ({"ate.workerpool.workers", "ate.workerpool.name"="agents", cluster="ate-cluster"})`
+     （各 `ateapi` レプリカがプール全体を報告するため、`sum` ではなく `max` を使用します。）この状態は CPU 使用率ではなく Actor スロット（デフォルト `1000` のうちの `1`）をカウントしているため、ビジー状態のワーカーは `at_capacity` ではなく `partial` として表示されます。
+   - **ルーターはサスペンドされた Actor をどれくらいの頻度でレジュームしたか？** `sum by ("ate.router.resume") (rate({"atenet.router.route.duration_count", top_level_controller_name="atenet-router", cluster="ate-cluster"}[2m]))`
+   - **レジュームにはどのくらい時間がかかっているか？** `histogram_quantile(0.95, sum by (le, "ate.actor.operation.name") (rate({"ate.actor.lifecycle.operation.duration_bucket", cluster="ate-cluster"}[5m])))`
+   - **チャットターンの結果とアクティブな Actor 数はどうなっているか？** `sum by (outcome) (rate(workshop_chat_turns_total{cluster="ate-cluster"}[2m]))` および `max(workshop_actors_awake{cluster="ate-cluster"})`
 
-   Data points appear **1–3 minutes** after the traffic that produces them. If a chart is empty, wait a minute and run the query again.
-4. **View dashboards in the Google Cloud console.** Open
-   `https://console.cloud.google.com/monitoring/dashboards?project=$PROJECT_ID`:
-   - **Agent Substrate Workshop** (your dashboard): shows fleet status, actor lifecycle, router requests, snapshots, and gateway metrics on a single page.
-   - Substrate's **gRPC**, **E2E latency**, and **Snapshot** dashboards: provide the platform maintainers' operational views.
+   データポイントは、それを生成したトラフィックの **1〜3 分後**に表示されます。チャートが空の場合は、1 分待ってからクエリを再実行してください。
+4. **Google Cloud コンソールでダッシュボードを表示する。** `https://console.cloud.google.com/monitoring/dashboards?project=$PROJECT_ID` を開きます。
+   - **Agent Substrate Workshop**（あなたのダッシュボード）: フリートの状態、Actor ライフサイクル、ルーターリクエスト、スナップショット、およびゲートウェイメトリクスを 1 ページに表示します。
+   - Substrate の **gRPC**、**E2E latency**、および **Snapshot** ダッシュボード: プラットフォームメンテナー向けの運用ビューを提供します。
 
-   While `make load` runs, watch active actors track worker capacity, resumed requests rise, and idle suspends follow each traffic burst.
-5. **Follow a single actor across workers.** Because an actor isn't tied to a single Pod, its logs aren't tied to a single Pod either. In steps 5 and 6, you
-   wake `buddy`, let it suspend again, and delete the worker Pod it ran on so that the next resume lands
-   on a different Pod. First, stop `make load` if it is still running. In one terminal, stream `buddy`'s logs:
+   `make load` の実行中に、アクティブな Actor 数がワーカー容量に追従し、レジュームされたリクエストが増え、各トラフィックバーストの後にアイドルサスペンドが発生する様子を観察してください。
+5. **単一の Actor をワーカー間で追跡する。** Actor は単一の Pod に紐づいていないため、そのログも単一の Pod には紐づいていません。ステップ 5 と 6 では、`buddy` を起動して再びサスペンドさせ、実行されていたワーカー Pod を削除することで、次のレジュームが別の Pod で行われるようにします。まず、`make load` がまだ実行中であれば停止してください。1 つ目のターミナルで `buddy` のログをストリーミングします。
    ```bash
    kubectl ate logs actor buddy -a workshop -f
    ```
-   In a second terminal, resume `buddy` and record its worker Pod name:
+   2 つ目のターミナルで `buddy` をレジュームし、そのワーカー Pod 名を記録します。
    ```bash
    source scripts/env.sh     # if this is a fresh terminal, from agent-substrate-workshop/intro: puts bin/ (kubectl ate) on PATH
    kubectl ate resume actor buddy -a workshop
    FIRST=$(kubectl ate get actor buddy -a workshop -o json | jq -r .status.workerAssignment.workerPod)
    echo "$FIRST"
    ```
-   The gateway suspends idle actors after about 3 seconds. Wait about 10 seconds, then verify that no actors are running on
-   that worker. `buddy` should show `ACTOR_STATE_SUSPENDED`, and that Pod's worker entry should show `0/1000` actors:
+   ゲートウェイは約 3 秒後にアイドル状態の Actor をサスペンドします。約 10 秒待ってから、そのワーカー上で実行中の Actor が存在しないことを確認してください。`buddy` は `ACTOR_STATE_SUSPENDED` を示し、その Pod のワーカーエントリは `0/1000` Actor を示しているはずです。
    ```bash
    kubectl ate get actors -a workshop
    kubectl ate get workers -n workshop
    ```
-6. **Move `buddy` to a new worker and trace the resume.** Deleting a worker Pod terminates any actor still running on it, so
-   continue only if step 5 showed `0/1000` actors on that worker. In the second terminal, delete the worker Pod and resume
-   `buddy` with tracing enabled:
+6. **`buddy` を新しいワーカーに移動し、レジュームをトレースする。** ワーカー Pod を削除すると、その上で実行中のすべての Actor が終了してしまうため、ステップ 5 でそのワーカーの Actor が `0/1000` であることを確認できた場合のみ次に進んでください。2 つ目のターミナルでワーカー Pod を削除し、トレースを有効にして `buddy` をレジュームします。
    ```bash
    kubectl -n workshop delete pod "$FIRST"
    kubectl ate --trace resume actor buddy -a workshop     # prints: Tracing enabled. Trace ID: <id>
    ```
-   The Deployment replaces the deleted Pod, and `buddy` wakes up on a different worker Pod.
-   The log stream prints `Actor is currently running on pod …` twice with two different Pod names and continues streaming.
-   The `Actor restoring` and `Actor restored` log entries include a `trace_id` field that matches the
-   trace ID printed by the CLI.
+   Deployment が削除された Pod を置き換え、`buddy` は別のワーカー Pod 上で起動します。ログストリームには `Actor is currently running on pod …` が 2 つの異なる Pod 名で 2 回出力され、そのままストリーミングが続きます。`Actor restoring` および `Actor restored` のログエントリには、CLI が出力したトレース ID と一致する `trace_id` フィールドが含まれています。
 
-7. **View the actor's history in Logs Explorer.** `kubectl ate logs` streams logs only from the Pod that currently hosts the actor. To view the complete history across Pods, open Logs Explorer in the Google Cloud console and run this query (replace `ate-cluster` if your `CLUSTER_NAME` differs):
+7. **ログエクスプローラで Actor の履歴を表示する。** `kubectl ate logs` は現在その Actor をホストしている Pod からのログのみをストリーミングします。Pod をまたいだ完全な履歴を表示するには、Google Cloud コンソールでログエクスプローラを開き、次のクエリを実行してください（`CLUSTER_NAME` が異なる場合は `ate-cluster` を置き換えてください）。
    ```
    resource.type="k8s_container"
    resource.labels.cluster_name="ate-cluster"
    (labels."ate.actor.name"="buddy" OR jsonPayload."ate.actor.name"="buddy")
    ```
-   This query returns a single timeline across three components and two workers: `ateworker`'s `Actor restoring`, `atelet`'s
-   `Restore timing breakdown`, `ateapi`'s `Actor state changed` (`resuming`, `running`, `suspended`), and
-   your agent's own log lines. Include both clauses in the `OR` filter: `ateapi` and `atelet` write actor identity into `jsonPayload` rather than
-   `labels`, so filtering only on `labels` misses the state transitions.
+   このクエリは、3 つのコンポーネントと 2 つのワーカーをまたぐ単一のタイムライン（`ateworker` の `Actor restoring`、`atelet` の `Restore timing breakdown`、`ateapi` の `Actor state changed`（`resuming`、`running`、`suspended`）、およびエージェント自身のログ行）を返します。`OR` フィルタの両方の条件を含めてください。`ateapi` と `atelet` は Actor ID を `labels` ではなく `jsonPayload` に書き込むため、`labels` のみでフィルタすると状態遷移を見逃してしまいます。
 
-8. **Follow one request by its trace ID.** In Logs Explorer, replace the filter with `jsonPayload.trace_id="YOUR_TRACE_ID"`, using the trace ID from the `--trace` resume command in step 6. This query isolates that
-   single request across `ateapi`, `atelet`, and `ateworker`. Paste the same ID into **Cloud Trace** → **Trace Explorer** to
-   inspect the request as a waterfall of spans.
+8. **トレース ID で 1 つのリクエストを追跡する。** ログエクスプローラで、ステップ 6 の `--trace` resume コマンドで取得したトレース ID を使って、フィルタを `jsonPayload.trace_id="YOUR_TRACE_ID"` に置き換えます。このクエリは、`ateapi`、`atelet`、`ateworker` をまたぐその単一のリクエストを抽出します。同じ ID を **Cloud Trace** → **Trace Explorer** に貼り付けると、リクエストをスパンのウォーターフォールとして検査できます。
 
-## What just happened
-- Substrate's telemetry describes the **platform**: workers, lifecycle operations, routing, and snapshots.
-  Your gateway's metrics describe your **application**: chat turns, model latency, token usage, and idle policy. Operating a fleet requires both.
-- Every dashboard widget uses a PromQL query defined in `observability/dashboard.json`, which you can reuse in alerting policies.
-- `make dashboards` is idempotent: edit the JSON file and run the command again to update the dashboards.
-- **Managed Prometheus doesn't scrape actors directly.** Actors share a generic hostname and IP address inside the sandbox, and pushing OTLP metrics directly from an actor
-  requires an `http` `EgressPolicy` rule for the OpenTelemetry collector (`docs/observability.md`). Instead, all application-level
-  metrics in this section come from the always-on gateway, while per-actor details live in Cloud Logging (step 7).
-- Metrics omit actor identity to avoid creating a separate time series per actor. Logs and traces include actor identity, and a
-  `trace_id` links them together: the CLI prints the ID, every Substrate log entry for that request includes it, and Cloud
-  Trace visualizes the end-to-end spans.
+## 何が起きたのか
+- Substrate のテレメトリは**プラットフォーム**（ワーカー、ライフサイクル操作、ルーティング、スナップショット）を記述します。ゲートウェイのメトリクスは**アプリケーション**（チャットターン、モデルレイテンシ、トークン使用量、アイドルポリシー）を記述します。フリートの運用にはその両方が必要です。
+- すべてのダッシュボードウィジェットは `observability/dashboard.json` で定義された PromQL クエリを使用しており、アラートポリシーでも再利用できます。
+- `make dashboards` はべき等です。JSON ファイルを編集してコマンドを再実行すると、ダッシュボードが更新されます。
+- **Managed Prometheus は Actor を直接スクレイプしません。** Actor はサンドボックス内で共通の汎用ホスト名と IP アドレスを共有しているため、Actor から OTLP メトリクスを直接プッシュするには OpenTelemetry コレクター用の `http` `EgressPolicy` ルールが必要になります（`docs/observability.md`）。代わりに、このセクションのアプリケーションレベルのメトリクスはすべて常時稼働のゲートウェイから取得し、Actor ごとの詳細は Cloud Logging（ステップ 7）に集約しています。
+- メトリクスは Actor ごとに別々の時系列が作成されるのを避けるため Actor ID を省略しています。ログとトレースには Actor ID が含まれており、`trace_id` がそれらを相互に結びつけます。CLI が ID を出力し、そのリクエストに対するすべての Substrate ログエントリにその ID が含まれ、Cloud Trace がエンドツーエンドのスパンを可視化します。
 
-## Checkpoint
+## チェックポイント
 ```bash
 make verify MODULE=6
 ```
-**Stuck?** Run `make catch-up MODULE=7`.
+**行き詰まったら:** `make catch-up MODULE=7` を実行してください。
 
-Next: [Wrap-up](../07-wrap-up/README.md)
+次へ: [まとめ](../07-wrap-up/README.md)

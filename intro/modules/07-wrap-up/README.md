@@ -1,73 +1,60 @@
-# Wrap-up (3 min)
+# まとめ (3 min)
 
-The goal of this section is to review how the primitives you used map to real-world agent systems, cover the platform's current limits, and show how to clean up or continue with the optional labs.
+このセクションのゴールは、これまで使用したプリミティブが実世界のエージェントシステムにどう対応づくかを振り返り、プラットフォームの現在の制限事項を確認し、クリーンアップまたはオプションラボへの進み方を案内することです。
 
-## What you built
+## 構築したもの
 
-| What you built | Substrate primitive | Where production systems use it |
+| 構築したもの | Substrate プリミティブ | 実運用システムでの使われ方 |
 |---|---|---|
-| `WorkerPool` `agents` | Generic, pre-started capacity | Every deployment |
-| Templates `agent-v1` → `agent-v3` | Immutable template and golden snapshot | **google/ax (`Task`)**: hashes image and env into `TASK-tmpl-HASH` |
-| `hello`, `memo` | Suspend/resume, `MEMORY` vs. `VOLUMES` fidelity | **google/ax (`Workspace`)**: `/workspace` `durableDir` with `VOLUMES` fidelity |
-| Gateway `/v1/model` | Presence vs. cognition split | **always-on-agent**: presence service and suspendable cognition actor |
-| Gateway-only `EgressPolicy` | Deny-by-default egress | **agent-substrate/env**: sandboxed shells for LLM tools |
-| `swarm-01…20` and idle-suspend | Density and request parking | **agent-swarm**: 50 agents on 2–5 autoscaled workers, 4 per worker |
-| Dashboards and logs | OpenTelemetry and Managed Service for Prometheus | Operating any of the systems above |
-| `buddy` remembers your name | Durable per-actor state | **hermes**: an agent with durable identity |
+| `WorkerPool` `agents` | 事前に起動された汎用キャパシティ | すべてのデプロイメント |
+| テンプレート `agent-v1` → `agent-v3` | 不変なテンプレートとゴールデンスナップショット | **google/ax (`Task`)**: イメージと環境変数を `TASK-tmpl-HASH` にハッシュ化 |
+| `hello`、`memo` | サスペンド/レジューム、`MEMORY` と `VOLUMES` の忠実度 | **google/ax (`Workspace`)**: `VOLUMES` 忠実度を持つ `/workspace` `durableDir` |
+| ゲートウェイ `/v1/model` | プレゼンスとコグニションの分離 | **always-on-agent**: プレゼンスサービスとサスペンド可能なコグニション Actor |
+| ゲートウェイ限定の `EgressPolicy` | デフォルト拒否のエグレス | **agent-substrate/env**: LLM ツール用のサンドボックス化シェル |
+| `swarm-01…20` とアイドルサスペンド | 高密度集積とリクエストパーキング | **agent-swarm**: オートスケールする 2〜5 台のワーカー上で 50 個のエージェント（ワーカーあたり 4 個） |
+| ダッシュボードとログ | OpenTelemetry と Managed Service for Prometheus | 上記のあらゆるシステムの運用 |
+| `buddy` が名前を記憶する | Actor ごとの永続状態 | **hermes**: 永続的なアイデンティティを持つエージェント |
 
-**Going one layer up: [`agent-substrate/env`](https://github.com/agent-substrate/env) and [`google/ax`](https://github.com/google/ax).**
-From "Hello actor" through "Density and idle", you configured templates, `/data` persistence, readiness probes, routing headers, and model access
-by hand to see how each Substrate primitive works. Higher-level tools package those patterns for you:
-`agent-substrate/env` ([optional lab A](../../optional/A-env/README.md)) wraps a sandboxed shell and file API in an
-actor with a built-in MCP server, and **AX** ([optional lab B](../../optional/B-ax/README.md)) embeds `env`'s guest
-gRPC services (`ax ssh`) inside a declarative `Task`, `Workspace`, and `Model` control plane (`ax apply -f`).
+**1 つ上のレイヤーへ: [`agent-substrate/env`](https://github.com/agent-substrate/env) と [`google/ax`](https://github.com/google/ax)。**
+「Hello Actor」から「高密度集積とアイドル管理」まで、各 Substrate プリミティブがどのように機能するかを確認するために、テンプレート、`/data` 永続化、Readiness Probe、ルーティングヘッダー、モデルアクセスを手作業で設定しました。より高レベルのツールは、これらのパターンをパッケージ化して提供します。`agent-substrate/env`（[オプションラボ A](../../optional/A-env/README.md)）はサンドボックス化されたシェルとファイル API を組み込み MCP サーバー付きの Actor にラップし、**AX**（[オプションラボ B](../../optional/B-ax/README.md)）は `env` のゲスト gRPC サービス（`ax ssh`）を宣言的な `Task`、`Workspace`、`Model` コントロールプレーン（`ax apply -f`）の内部に組み込んでいます。
 
-For comparison, **agent-sandbox** (`kubernetes-sigs/agent-sandbox`) addresses a similar use case — running a
-Pod per agent session — with no Substrate integration. Its `SandboxTemplate` corresponds to
-`ActorTemplate` and `SandboxWarmPool` corresponds to `WorkerPool`, and both projects can suspend and resume. The difference is that many actors share a few generic workers,
-and a suspended actor resumes from its memory and disk snapshot on any of them. See the "Architecture tour" section for the full comparison table.
+比較として、**agent-sandbox**（`kubernetes-sigs/agent-sandbox`）はエージェントセッションごとに 1 つの Pod を実行することで、Substrate 統合なしに同様のユースケースに対応します。その `SandboxTemplate` は `ActorTemplate` に、`SandboxWarmPool` は `WorkerPool` に対応しており、どちらのプロジェクトもサスペンドとレジュームが可能です。違いは、多数の Actor が少数の汎用ワーカーを共有し、サスペンドされた Actor がメモリとディスクのスナップショットからそのうちの任意のワーカー上にレジュームされる点です。完全な比較表については「アーキテクチャツアー」セクションを参照してください。
 
-## Limits to know before you build
-- **Authorization inside an atespace is role-based (`AccessPolicy`).** Any principal granted `editor` or `admin` on an atespace can act on all actors in that atespace (there are no per-actor ACLs).
-- **Without `--token-file`, `kubectl ate` acts as the shared `ate-client` identity**, which the installer makes a global owner.
-  Substrate's authorization guide says not to keep that setup outside development. On a shared install, pass `--token-file` so
-  that each person acts as themselves.
-- **`CRASHED` actors require intervention** (from a human or your controller): `resume` rejects crashed actors, so run `kubectl ate revert actor X -a Y`
-  to roll the actor back to `SUSPENDED` at its last snapshot before resuming, or delete it with `kubectl ate delete actor X -a Y`.
-- **Idle detection is your application's responsibility** (see "Density and idle"), and so is `WorkerPool` sizing (see optional lab G).
-- Substrate currently supports IPv4 only, no GPUs, and one `durableDir` per actor under gVisor.
-- **Managed Prometheus doesn't scrape actors directly.** Because actors share a generic hostname and IP address inside the sandbox, Prometheus
-  scraping runs on the always-on tier (see "Observe the fleet"), or actors push OTLP metrics to the collector through an `http`
-  `EgressPolicy` rule (`docs/observability.md`). Per-actor details live in logs.
-- Template environment variables are literal and stored in snapshots. Keep secrets in a gateway or use egress credential injection (see optional lab J).
-- Substrate evolves quickly. Pin `SUBSTRATE_REF` and rebuild worker images alongside the control plane.
+## 構築前に知っておくべき制限事項
+- **atespace 内の認可はロールベース（`AccessPolicy`）です。** atespace に対して `editor` または `admin` が付与されたすべてのプリンシパルは、その atespace 内のすべての Actor を操作できます（Actor 単位の ACL はありません）。
+- **`--token-file` を指定しない場合、`kubectl ate` は共有の `ate-client` ID として動作します。** インストーラはこれをグローバルオーナーに設定しています。Substrate の認可ガイドでは、開発用途以外でこの設定を維持しないよう推奨しています。共有インストール環境では、各自が自分自身として操作できるよう `--token-file` を渡してください。
+- **`CRASHED` 状態の Actor には介入が必要です**（人間またはコントローラによる対応）: `resume` はクラッシュした Actor を拒否するため、レジュームする前に `kubectl ate revert actor X -a Y` を実行して最後のスナップショットの `SUSPENDED` 状態にロールバックするか、`kubectl ate delete actor X -a Y` で削除してください。
+- **アイドル検知はアプリケーションの責務です**（「高密度集積とアイドル管理」を参照）。`WorkerPool` のサイジングも同様です（オプションラボ G を参照）。
+- Substrate は現在 IPv4 のみをサポートしており、GPU はサポートせず、gVisor 下では Actor ごとに 1 つの `durableDir` をサポートしています。
+- **Managed Prometheus は Actor を直接スクレイプしません。** Actor はサンドボックス内で共通の汎用ホスト名と IP アドレスを共有しているため、Prometheus のスクレイピングは常時稼働ティアで実行するか（「フリートのオブザーバビリティ」を参照）、Actor が `http` `EgressPolicy` ルール経由でコレクターに OTLP メトリクスをプッシュします（`docs/observability.md`）。Actor ごとの詳細はログに記録されます。
+- テンプレートの環境変数はリテラル値であり、スナップショットに保存されます。シークレットはゲートウェイに保持するか、エグレス認証情報インジェクションを使用してください（オプションラボ J を参照）。
+- Substrate は急速に進化しています。`SUBSTRATE_REF` を固定し、コントロールプレーンと合わせてワーカーイメージを再ビルドしてください。
 
-## Keep going: optional labs
+## さらに進む: オプションラボ
 
-The optional labs appear in order of how much they modify your cluster. Complete them in order so that a later lab
-doesn't affect an earlier one:
-- **Labs A–E** stay within their own namespace and actors.
-- **Labs F–H** and **J** modify shared, cluster-wide resources; run each lab's cleanup step before moving on.
-- **Lab I** adds a nested-virtualization node pool and a cluster-wide `SandboxConfig`.
+オプションラボは、クラスタへの変更の大きさが小さい順に並んでいます。後のラボが前のラボに影響を与えないよう、順番に進めてください。
+- **ラボ A〜E** は独自のネームスペースと Actor の範囲内に留まります。
+- **ラボ F〜H** および **J** は共有のクラスタ全体のリソースを変更するため、次に進む前に各ラボのクリーンアップ手順を実行してください。
+- **ラボ I** はネストされた仮想化（nested-virtualization）ノードプールとクラスタ全体の `SandboxConfig` を追加します。
 
-| Lab | What you do | Cluster impact |
+| ラボ | 内容 | クラスタへの影響 |
 |---|---|---|
-| **[A — Agent environments with `agent-substrate/env`](../../optional/A-env/README.md)** (start here) | Install `ate-env` on your cluster and drive sandboxed shells through a CLI and MCP. | Adds the `ate-env` namespace, atespace, and `WorkerPool` |
-| **[B — Declarative tasks and workspaces with `google/ax`](../../optional/B-ax/README.md)** | Deploy the AX control plane (`ax-server`), apply `Workspace` and `Task` manifests, inspect the Substrate records it creates, and open a shell with `ax ssh`. | Adds the `ax-system` namespace, `ax-workshop` atespace, and `ax-workers` `WorkerPool` |
-| [C — What counts as idle?](../../optional/C-what-counts-as-idle/README.md) | Coordinate background work with idle-suspend using a heartbeat that keeps a busy actor awake. | Uses your agent and adds one new template |
-| [D — Tags, clone, revert](../../optional/D-tags-clone-revert/README.md) | Tag an actor snapshot, clone it into a new actor, and revert state. | Uses your actors; toggles idle-suspend off and back on |
-| [E — Your own gRPC client](../../optional/E-grpc-client/README.md) | Call `ateapi` directly from Go. | Uses your actors |
-| [F — Observability deep dive](../../optional/F-observability-deep-dive/README.md) | Configure alerts, SLOs, tracing, and a per-actor drill-down dashboard. | Creates project alert policies; deliberately crashes actors on two workers and saturates the pool |
-| [G — Autoscale the WorkerPool](../../optional/G-hpa-workerpool/README.md) | Configure a HorizontalPodAutoscaler based on worker demand. | Claims the cluster's `external.metrics.k8s.io` API; clean up before lab H |
-| [H — agent-swarm at 50:20](../../optional/H-agent-swarm/README.md) | Deploy the reference multi-agent demo. | Claims the `external.metrics.k8s.io` API, patches router flags, and requests ~11.5 GiB of memory; clean up afterward |
-| [I — microVM sandbox class](../../optional/I-microvm/README.md) | Run actors with hardware-virtualized microVM isolation instead of gVisor. | Adds a tainted nested-virtualization node pool and a cluster-wide `SandboxConfig`; incurs additional node cost |
-| [J — Egress credential injection](../../optional/J-credential-injection/README.md) | Use `ate-secret://` rules so the egress proxy injects credentials without exposing them to actors. | Adds a `workshop-secrets` namespace and grants `workshop` access in `k8s-credential-provider-namespace-policy` |
+| **[A — `agent-substrate/env` によるエージェント環境](../../optional/A-env/README.md)**（ここから開始） | クラスタに `ate-env` をインストールし、CLI と MCP 経由でサンドボックス化されたシェルを操作します。 | `ate-env` ネームスペース、atespace、および `WorkerPool` を追加 |
+| **[B — `google/ax` による宣言的なタスクとワークスペース](../../optional/B-ax/README.md)** | AX コントロールプレーン（`ax-server`）をデプロイし、`Workspace` と `Task` マニフェストを適用して、作成される Substrate レコードを検査し、`ax ssh` でシェルを開きます。 | `ax-system` ネームスペース、`ax-workshop` atespace、および `ax-workers` `WorkerPool` を追加 |
+| [C — 何がアイドルと見なされるか？](../../optional/C-what-counts-as-idle/README.md) | ビジーな Actor を起き続けさせるハートビートを使って、バックグラウンド処理とアイドルサスペンドを連携させます。 | あなたのエージェントを使用し、新しいテンプレートを 1 つ追加 |
+| [D — タグ、クローン、リバート](../../optional/D-tags-clone-revert/README.md) | Actor のスナップショットにタグを付け、新しい Actor にクローンし、状態をリバートします。 | あなたの Actor を使用し、アイドルサスペンドのオン・オフを切り替え |
+| [E — 独自の gRPC クライアント](../../optional/E-grpc-client/README.md) | Go から `ateapi` を直接呼び出します。 | あなたの Actor を使用 |
+| [F — オブザーバビリティ深掘り](../../optional/F-observability-deep-dive/README.md) | アラート、SLO、トレーシング、および Actor ごとのドリルダウンダッシュボードを設定します。 | プロジェクトのアラートポリシーを作成し、2 台のワーカー上で意図的に Actor をクラッシュさせ、プールを飽和させる |
+| [G — WorkerPool のオートスケール](../../optional/G-hpa-workerpool/README.md) | ワーカー需要に基づく HorizontalPodAutoscaler を設定します。 | クラスタの `external.metrics.k8s.io` API を専有するため、ラボ H の前にクリーンアップが必要 |
+| [H — 50:20 の agent-swarm](../../optional/H-agent-swarm/README.md) | リファレンスのマルチエージェントデモをデプロイします。 | `external.metrics.k8s.io` API を専有し、ルーターフラグにパッチを適用し、約 11.5 GiB のメモリを要求するため、完了後にクリーンアップが必要 |
+| [I — microVM サンドボックスクラス](../../optional/I-microvm/README.md) | gVisor の代わりにハードウェア仮想化された microVM 分離で Actor を実行します。 | taint 付きのネストされた仮想化ノードプールとクラスタ全体の `SandboxConfig` を追加（追加のノードコストが発生） |
+| [J — エグレス認証情報インジェクション](../../optional/J-credential-injection/README.md) | Actor に認証情報を公開せずにエグレスプロキシが認証情報を注入できるよう `ate-secret://` ルールを使用します。 | `workshop-secrets` ネームスペースを追加し、`k8s-credential-provider-namespace-policy` で `workshop` のアクセスを許可 |
 
-## Clean up
-If the project exists only for this workshop, deleting the project is the simplest complete cleanup. Otherwise:
+### クリーンアップ
+このワークショップ専用に作成したプロジェクトであれば、プロジェクトごと削除するのが最も簡単で完全なクリーンアップ方法です。そうでない場合は以下を実行してください。
 ```bash
 make teardown          # deletes workshop resources; keeps the cluster, bucket, and Artifact Registry repository
 YES=1 scripts/teardown.sh --all   # also deletes the bucket, Artifact Registry repository, IAM bindings, and snapshot transfer service account
 make delete-cluster    # deletes the cluster's PersistentVolumeClaims (and their disks) first, then deletes the cluster
 ```
-At an instructor-led event, check with your instructor before you delete a cluster that they provisioned.
+インストラクター主導のイベントでは、インストラクターがプロビジョニングしたクラスタを削除する前に確認してください。

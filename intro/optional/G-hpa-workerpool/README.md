@@ -1,51 +1,35 @@
-# Optional lab G — Autoscale the WorkerPool (30 min)
+# オプションラボ G — WorkerPool のオートスケール (30 min)
 
-> **Cluster impact:** Cluster-wide, with a clean-up. Claims the cluster's only `external.metrics.k8s.io` APIService and puts an HPA on `agents`. Run the clean-up before [lab H](../H-agent-swarm/README.md).
+> **クラスタへの影響:** クラスタ全体に影響（クリーンアップ手順あり）。クラスタ唯一の `external.metrics.k8s.io` APIService を占有し、`agents` に HPA を設定します。[ラボ H](../H-agent-swarm/README.md) の前にクリーンアップを実行してください。
 
-**Goal:** grow and shrink the number of workers with demand, so idle-suspend (Module 5) and capacity work
-together instead of a fixed `replicas: 2`.
+**目標:** 固定の `replicas: 2` ではなく、アイドルサスペンド（モジュール 5）とキャパシティが連携して動作するよう、需要に応じてワーカー数を増減させます。
 
-**You'll need:** the Module 5 end state (the swarm, `IDLE_AFTER=3s`). This lab brings its own Prometheus,
-so it doesn't depend on Module 6's Managed Prometheus, but Module 6's dashboard is where you'll watch it.
+**前提条件:** モジュール 5 の終了状態（スウォーム、`IDLE_AFTER=3s`）。このラボでは独自の Prometheus を起動するため、モジュール 6 の Managed Prometheus には依存しませんが、動作の監視にはモジュール 6 のダッシュボードを使用します。
 
-This is the same autoscaler [optional lab H](../H-agent-swarm/README.md)'s agent-swarm runs for its
-`conf-workers` pool (`manifests/autoscaling.yaml.tmpl` there), pointed at your `agents` pool.
+これは、[オプションラボ H](../H-agent-swarm/README.md) の agent-swarm が `conf-workers` プール（`manifests/autoscaling.yaml.tmpl`）に対して実行しているのと同じオートスケーラーを、`agents` プール向けに設定したものです。
 
-> **Only one adapter can serve `external.metrics.k8s.io` per cluster.** This lab registers its
-> prometheus-adapter there, and so does lab H's `hack/deploy.sh up` (it refuses to run if another adapter
-> holds it). Do one lab at a time: run the other lab's clean-up first.
+> **1 つのクラスタで `external.metrics.k8s.io` を提供できるアダプタは 1 つだけです。** このラボはここに prometheus-adapter を登録し、ラボ H の `hack/deploy.sh up` も同様の登録を行います（別のアダプタがすでに保持している場合は実行を拒否します）。ラボは 1 つずつ実施し、先にもう一方のラボのクリーンアップを実行してください。
 
-## 1. The WorkerPool is already scalable
+## 1. WorkerPool はすでにスケーラブルです
 
-The WorkerPool CRD wires a `/scale` subresource, so a standard `HorizontalPodAutoscaler` can target it
-directly, like a Deployment:
+WorkerPool CRD には `/scale` サブリソースが組み込まれているため、標準の `HorizontalPodAutoscaler` で Deployment と同様に直接ターゲット指定できます。
 ```bash
 kubectl get crd workerpools.ate.dev -o yaml | grep -A3 subresources
 kubectl -n workshop get workerpool agents -o jsonpath='{.status}{"\n"}'   # replicas, readyReplicas, selector
 ```
 
-## 2. The signal: worker demand
+## 2. シグナル: ワーカー需要（Worker Demand）
 
-CPU is the wrong signal for a WorkerPool. A worker's CPU says nothing about the requests *waiting* for a
-worker, and those are what more workers would fix. Substrate exports both halves of demand:
+WorkerPool にとって CPU は適切なシグナルではありません。ワーカーの CPU 使用率は、ワーカーを**待っている**リクエストについては何も教えてくれませんが、ワーカーを増やすことで解決するのはまさにその待機リクエストだからです。Substrate は需要の両側面をエクスポートします。
 
-- `ate.workerpool.workers` by `ate.worker.state` (ateapi): how many workers host at least one actor
-  (`partial` or `at_capacity`). A busy workshop worker shows as `partial`, not `at_capacity`: the state counts
-  actor slots (1 of ateworker's default 1000), not CPU, so count both.
-- `atenet.router.parking.active` (atenet-router): requests parked at the router waiting for a worker
-  (Module 5's 60s parking budget). Each one needs a seat; a workshop worker has 1 seat (1 CPU limit, 1 CPU
-  per actor).
+- `ate.worker.state` 別の `ate.workerpool.workers`（ateapi）: 少なくとも 1 つの Actor をホストしているワーカーの数（`partial` または `at_capacity`）。ワークショップのビジー状態のワーカーは `at_capacity` ではなく `partial` として表示されます。この状態は CPU ではなく Actor スロット数（ateworker のデフォルト 1000 のうちの 1 つ）をカウントしているため、両方を合算します。
+- `atenet.router.parking.active`（atenet-router）: ルータでワーカーを待って待機中（parked）のリクエスト数（モジュール 5 の 60 秒パーキングバジェット）。それぞれが 1 つのシートを必要とし、ワークショップのワーカーには 1 シートがあります（CPU 上限 1、Actor あたり 1 CPU）。
 
-So: **demand (in workers) = busy workers + ceil(parked requests / seats per worker)**. The HPA's target is
-1 per replica, so it asks for exactly that many workers, between 2 and 4.
+したがって、**需要（ワーカー数）= ビジーワーカー数 + ceil(待機中リクエスト数 / ワーカーあたりのシート数)** となります。HPA のターゲットはレプリカあたり 1 であるため、2〜4 の範囲でまさにその数のワーカーを要求します。
 
-## 3. Install Prometheus, prometheus-adapter and the HPA
+## 3. Prometheus、prometheus-adapter、HPA のインストール
 
-`autoscaling.yaml.tmpl` deploys a small Prometheus that scrapes `atenet-router` and `ate-api-server`
-every 5s (Managed Prometheus works too, but its ingestion delay makes the HPA a minute late), the
-prometheus-adapter with one external rule (`workshop_worker_demand`, the formula above), and the HPA. The
-APIService is a separate file and goes on last: an APIService with no ready backend breaks API discovery for
-the whole cluster.
+`autoscaling.yaml.tmpl` は、`atenet-router` と `ate-api-server` を 5 秒ごとにスクレイプする小規模な Prometheus（Managed Prometheus でも動作しますが、取り込み遅延により HPA の反応が 1 分遅れます）、1 つの外部ルール（上記の計算式である `workshop_worker_demand`）を持つ prometheus-adapter、および HPA をデプロイします。APIService は別ファイルになっており、最後に適用します。バックエンドが準備できていない状態で APIService を適用すると、クラスタ全体の API ディスカバリが壊れるためです。
 ```bash
 scripts/render.sh optional/G-hpa-workerpool/autoscaling.yaml.tmpl | kubectl apply -f -
 kubectl -n workshop rollout status deploy/workshop-prometheus deploy/workshop-prometheus-adapter --timeout=180s
@@ -54,41 +38,29 @@ kubectl get apiservice v1beta1.external.metrics.k8s.io        # AVAILABLE True a
 kubectl get --raw /apis/external.metrics.k8s.io/v1beta1/namespaces/workshop/workshop_worker_demand | jq '.items[].value'
 kubectl -n workshop get hpa agents                           # TARGETS n/1, not <unknown>
 ```
-A `FailedGetExternalMetric` event in `kubectl describe hpa agents` during the first ~30s is expected: the
-adapter answers before Prometheus has scraped anything. It stops once `TARGETS` shows a number.
+最初の約 30 秒間に `kubectl describe hpa agents` で `FailedGetExternalMetric` イベントが発生するのは想定内です。Prometheus が何かをスクレイプする前にアダプタが応答するためです。`TARGETS` に数値が表示されると発生しなくなります。
 
-## 4. Load it
+## 4. 負荷をかける
 ```bash
 kubectl -n workshop get hpa agents -w &     # stop it with `kill %1` when you're done
 CONCURRENCY=4 make load
 ```
-Four chats at a time against two workers: two actors get workers, the other two park at the router, and
-demand jumps to 4. The pool grows within about 15–30s of the burst, and every new worker starts from the
-template's golden snapshot, so scaling out doesn't change the warm-start story from Module 2. Compare the
-load's `==> status codes` summary with Module 6's run on a fixed 2 workers.
+2 台のワーカーに対して同時に 4 つのチャットを送ると、2 つの Actor がワーカーを取得し、残りの 2 つがルータで待機し、需要は 4 に跳ね上がります。バーストから約 15〜30 秒以内にプールが拡張され、新しいワーカーはすべてテンプレートのゴールデンスナップショットから起動するため、スケールアウトしてもモジュール 2 で学んだウォームスタートの仕組みは変わりません。負荷テストの「==> status codes」サマリーを、モジュール 6 で固定 2 ワーカーに対して実行した際の結果と比較してみてください。
 
-Watch the same thing on the dashboard: `ate.workerpool.workers` by state (Module 6), and
-`{"ate.workerpool.desired_workers", "ate.workerpool.name"="agents", cluster="ate-cluster"}` (replace `ate-cluster` if your `CLUSTER_NAME` differs). When the load stops, the gateway
-idle-suspends every actor within 3s, demand drops to 0, and the pool shrinks back to 2 after the HPA's
-2-minute scale-down window.
+ダッシュボードでも同じ様子を確認できます。状態別の `ate.workerpool.workers`（モジュール 6）、および `{"ate.workerpool.desired_workers", "ate.workerpool.name"="agents", cluster="ate-cluster"}`（`CLUSTER_NAME` が異なる場合は `ate-cluster` を置き換えてください）を確認してください。負荷が止まると、ゲートウェイは 3 秒以内にすべての Actor をアイドルサスペンドし、需要は 0 に下がり、HPA の 2 分間のスケールダウンウィンドウの後にプールは 2 に縮小します。
 
-## What to notice
-- **Idle-suspend and autoscaling are two halves of one loop.** Idle-suspend frees seats on the workers you
-  have; the HPA adds workers when seats run out. Without idle-suspend (`IDLE_AFTER=0s`), every actor you ever
-  talked to holds a seat, demand never falls, and the pool sits at `maxReplicas`.
-- **Node capacity has to keep up with `maxReplicas`.** Module 5's oversubscription lesson applies to nodes
-  too: 4 workers × 250m CPU / 1Gi requests fit on the workshop's two nodes; a bigger `maxReplicas` needs
-  cluster autoscaling or a bigger node pool, or new workers sit `Pending`.
-- **The router is shared.** `atenet.router.parking.active` has no atespace label, so parked requests for other
-  pools (lab A's `ate-env`, lab B's `ax-workers`, lab H's `conf-workers`) count as demand here too.
+## 注目すべきポイント
+- **アイドルサスペンドとオートスケーリングは 1 つのループの両輪です。** アイドルサスペンドは既存のワーカー上のシートを解放し、HPA はシートが不足したときにワーカーを追加します。アイドルサスペンド（`IDLE_AFTER=0s`）がなければ、一度でも会話したすべての Actor がシートを占有し続け、需要が下がらず、プールは `maxReplicas` に張り付いたままになります。
+- **ノード容量も `maxReplicas` に追従する必要があります。** モジュール 5 のオーバーサブスクリプションの教訓はノードにも当てはまります。4 ワーカー × 250m CPU / 1Gi リクエストはワークショップの 2 台のノードに収まりますが、`maxReplicas` をさらに増やすにはクラスタオートスケーリングまたはより大きなノードプールが必要になり、そうでなければ新しいワーカーは `Pending` のままになります。
+- **ルータは共有されています。** `atenet.router.parking.active` には Atespace ラベルがないため、他のプール（ラボ A の `ate-env`、ラボ B の `ax-workers`、ラボ H の `conf-workers`）向けに待機中のリクエストもここでの需要としてカウントされます。
 
-## Clean up
-Delete the APIService first, for the same discovery reason as above:
+## クリーンアップ
+上記のディスカバリと同様の理由から、APIService を最初に削除します。
 ```bash
 scripts/render.sh optional/G-hpa-workerpool/autoscaling-apiservice.yaml.tmpl | kubectl delete -f - --ignore-not-found
 scripts/render.sh optional/G-hpa-workerpool/autoscaling.yaml.tmpl | kubectl delete -f - --ignore-not-found
 kubectl -n workshop patch workerpool agents --type merge -p '{"spec":{"replicas":2}}'
 ```
 
-## Next
-Back to [Module 7 — Wrap-up](../../modules/07-wrap-up/README.md) for the rest of the optional labs.
+## 次へ
+[モジュール 7 — まとめ](../../modules/07-wrap-up/README.md) に戻り、残りのオプションラボを確認してください。

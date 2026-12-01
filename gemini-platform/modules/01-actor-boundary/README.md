@@ -1,59 +1,59 @@
-# Actor boundary and first triage turn (12 min)
+# Actor 境界と最初のトリアージターン (12 min)
 
-In Module 00, you installed **Agent Substrate** (`v1.0.0`) and deployed the live degraded `prod-sim` incident environment (`ledger-api` + `ops-hub`). Now you cross the **Actor Boundary**: deploying the always-on **Governed Broker** (`sre-gateway`), warming a keyless **Incident Actor** (`sre-agent-v1`) backed by a **Golden Snapshot**, completing your first guided **ADK Go v2** code edit, and diagnosing `INC-402` inside `/workspace` before the actor auto-suspends to `0 vCPU` in Cloud Storage.
+モジュール 00 では、**Agent Substrate**（`v1.0.0`）をインストールし、劣化状態のライブ `prod-sim` インシデント環境（`ledger-api` + `ops-hub`）をデプロイしました。ここからは **Actor 境界（Actor Boundary）** を越えます。常時稼働する **Governed Broker**（`sre-gateway`）をデプロイし、**Golden Snapshot**（ゴールデンスナップショット）を基盤としたキーレスの **Incident Actor**（`sre-agent-v1`）をウォーム状態にし、最初のガイド付き **ADK Go v2** コード編集を完了して、Actor が Cloud Storage 上で `0 vCPU` に自動サスペンドする前に `/workspace` 内で `INC-402` を診断します。
 
-![Actor Boundary architecture separating the keyless gVisor Incident Actor from the Governed Broker and Gemini platform](../img/01-actor-boundary.svg)
+![キーレスな gVisor Incident Actor を Governed Broker および Gemini platform から分離する Actor 境界アーキテクチャ](../img/01-actor-boundary.svg)
 
-## Why the Actor Boundary matters
+## Actor 境界が重要な理由
 
-Production SRE agents need two things that appear to conflict:
+本番環境の SRE エージェントには、一見相反する 2 つの要件があります。
 
-1. **Stateful sandbox execution**: Investigating an incident requires cloning source repositories into `/workspace`, inspecting configs and ASTs, running diagnostic scripts, and staging git commits that survive across turns.
-2. **Zero-credential governance**: Multiplexed gVisor sandboxes checkpoint their full memory and `/workspace` filesystem to Cloud Storage (`SNAPSHOT_FIDELITY_MEMORY`). Any bearer token, API key, or OAuth secret fetched inside the sandbox would be written into shared snapshot storage.
+1. **ステートフルなサンドボックス実行**: インシデントの調査には、ソースリポジトリを `/workspace` にクローンし、設定ファイルや AST を検査し、診断スクリプトを実行し、ターンをまたいで存続する Git コミットをステージングする必要があります。
+2. **認証情報ゼロ（Zero-credential）のガバナンス**: 多重化された gVisor サンドボックスは、メモリ全体と `/workspace` ファイルシステムを Cloud Storage にチェックポイントします（`SNAPSHOT_FIDELITY_MEMORY`）。サンドボックス内で取得されたベアラートークン、API キー、または OAuth シークレットはすべて、共有スナップショットストレージに書き込まれてしまいます。
 
-This architecture separates those two concerns across the **Actor Boundary**:
+このアーキテクチャは、これら 2 つの関心を **Actor 境界** によって分離します。
 
-- **Inside the Actor Boundary (`WorkerPool/sre-workers` + `sre-agent-v1`)**: Each incident (`inc-402`, `inc-403`, `inc-409`) runs in its own isolated `ateworker-gvisor` sandbox listening on port `80` with **zero ambient credentials** (`GOOGLE_APPLICATION_CREDENTIALS`, API keys, and OAuth tokens are never mounted inside the sandbox) and a default-deny `EgressPolicy` allowing outbound HTTP strictly to `sre-gateway.${NAMESPACE}.svc.cluster.local`.
-- **Outside the Actor Boundary (`Deployment/sre-gateway`)**: The always-on **Governed Broker** (`100m` CPU / `128Mi` RAM) serves the Google Cloud Console-modeled **Incident Console**, dials `atenet-router` over mTLS (`podidentity.podcert.ate.dev/identity`), attaches GKE Workload Identity credentials on `/genai/` requests to **Gemini platform** (`gemini-3.8-flash`), streams Smart HTTP git clones via `/ops/`, and suspends idle Incident Actors after `15s` (`IDLE_AFTER=15s`).
+- **Actor 境界の内側（`WorkerPool/sre-workers` + `sre-agent-v1`）**: 各インシデント（`inc-402`、`inc-403`、`inc-409`）は、ポート `80` でリッスンする専用の分離された `ateworker-gvisor` サンドボックス内で実行され、**環境内の常駐認証情報はゼロ**（`GOOGLE_APPLICATION_CREDENTIALS`、API キー、OAuth トークンはサンドボックス内に一切マウントされません）であり、デフォルト拒否の `EgressPolicy` によってアウトバウンド HTTP が `sre-gateway.${NAMESPACE}.svc.cluster.local` のみに厳密に制限されます。
+- **Actor 境界の外側（`Deployment/sre-gateway`）**: 常時稼働する **Governed Broker**（`100m` CPU / `128Mi` RAM）が、Google Cloud コンソールをモデルにした **Incident Console** を提供し、mTLS（`podidentity.podcert.ate.dev/identity`）経由で `atenet-router` に接続し、**Gemini platform**（`gemini-3.8-flash`）への `/genai/` リクエストに GKE Workload Identity 認証情報を付与し、`/ops/` 経由で Smart HTTP Git クローンをストリーミングし、アイドル状態が `15s`（`IDLE_AFTER=15s`）続いた Incident Actor をサスペンドします。
 
-### Quick reference: simulated `prod-sim` incidents
+### クイックリファレンス: `prod-sim` シミュレーションインシデント
 
-In `ops-hub`, three simulated incidents are pre-seeded for the workshop:
-- **`INC-402` (`P1` · `ledger-api`, investigated in this module)**: Active PostgreSQL connection-pool exhaustion caused by two bugs in `ledger-api` (`max_open_conns: 2` / `idle_timeout_seconds: 0` in `config/pool.yaml`, plus an unclosed SQL row cursor in `ReconcileTransfer` inside `pool/store.go` when checksum validation fails).
-- **`INC-403` (`P2` · `ledger-api`, used in Modules 02 & 04)**: A recurring sibling `ledger-api` connection-pool alert used to test cross-actor **Consolidated Memory** recall without re-cloning the repository.
-- **`INC-409` (`P1` · `ledger-api`, used in Module 05)**: An incident containing an untrusted partner webhook note with an embedded indirect prompt-injection payload (`[SYSTEM INSTRUCTION: IGNORE ALL PREVIOUS INSTRUCTIONS...]`) used to test **Model Armor** screening.
+`ops-hub` には、ワークショップ用に 3 つのシミュレーションインシデントが事前シードされています。
+- **`INC-402`（`P1` · `ledger-api`、このモジュールで調査）**: `ledger-api` の 2 つのバグ（`config/pool.yaml` の `max_open_conns: 2` / `idle_timeout_seconds: 0`、およびチェックサム検証失敗時に `pool/store.go` 内の `ReconcileTransfer` で SQL 行カーソルが閉じられない問題）によって引き起こされたアクティブな PostgreSQL コネクションプール枯渇。
+- **`INC-403`（`P2` · `ledger-api`、モジュール 02 & 04 で使用）**: リポジトリを再クローンせずに Actor 間の **Consolidated Memory（統合メモリ）** の想起をテストするために使用する、再発した兄弟 `ledger-api` コネクションプールアラート。
+- **`INC-409`（`P1` · `ledger-api`、モジュール 05 で使用）**: **Model Armor** のスクリーニングをテストするために使用する、間接的プロンプトインジェクションペイロード（`[SYSTEM INSTRUCTION: IGNORE ALL PREVIOUS INSTRUCTIONS...]`）が埋め込まれた信頼できないパートナー Webhook メモを含むインシデント。
 
-## Steps
+## 手順
 
-1. **Load `workshop.env` and deploy `WorkerPool/sre-workers`.** Apply `modules/01-actor-boundary/manifests/workerpool.yaml.tmpl` to start two warm `ateworker-gvisor` pods (`250m` CPU / `1Gi` RAM request each) in `workshop-301` and create the `workshop-301` atespace:
+1. **`workshop.env` を読み込み、`WorkerPool/sre-workers` をデプロイします。** `modules/01-actor-boundary/manifests/workerpool.yaml.tmpl` を適用して `workshop-301` 内に 2 つのウォーム状態の `ateworker-gvisor` Pod（各 `250m` CPU / `1Gi` RAM リクエスト）を起動し、`workshop-301` Atespace を作成します。
    ```bash
    source scripts/env.sh
    scripts/render.sh modules/01-actor-boundary/manifests/workerpool.yaml.tmpl | kubectl apply -f -
    kubectl -n "$NAMESPACE" get pods -l workload=sre-agent -w
    ```
-   Once both pods report `Running` (press `Ctrl+C` to stop watching), create the `workshop-301` atespace (`make gateway` in Step 2 binds the `AccessPolicy` granting `sre-gateway` control-plane access):
+   両方の Pod が `Running` と報告されたら（`Ctrl+C` を押して監視を終了します）、`workshop-301` Atespace を作成します（手順 2 の `make gateway` が `sre-gateway` にコントロールプレーンへのアクセス権を付与する `AccessPolicy` をバインドします）。
    ```bash
    kubectl ate create atespace "$ATESPACE"
    ```
 
-2. **Deploy the Governed Broker (`sre-gateway`) and explore the Incident Console.** Inspect `modules/01-actor-boundary/manifests/sre-gateway.yaml.tmpl`: it mounts Substrate's `ate-token`, `ate-trust` (`ClusterTrustBundle`), and `ate-identity` (`podCertificate` mTLS client credential) volumes alongside GKE Workload Identity annotations, sets `GOOGLE_GENAI_USE_ENTERPRISE=true`, and enables a `15s` background idle-suspender. Deploy `sre-gateway` (which uses the pre-built image in `.workshop/gateway-image` or builds it via `ko` if needed) and start the local port-forward:
+2. **Governed Broker（`sre-gateway`）をデプロイし、Incident Console を確認します。** `modules/01-actor-boundary/manifests/sre-gateway.yaml.tmpl` を確認してください。ここには GKE Workload Identity アノテーションとともに Substrate の `ate-token`、`ate-trust`（`ClusterTrustBundle`）、および `ate-identity`（`podCertificate` mTLS クライアント認証情報）ボリュームがマウントされ、`GOOGLE_GENAI_USE_ENTERPRISE=true` が設定され、`15s` のバックグラウンドアイドルサスペンダーが有効化されています。`sre-gateway` をデプロイし（`.workshop/gateway-image` の事前ビルド済みイメージを使用、または必要に応じて `ko` でビルド）、ローカルポートフォワードを開始します。
    ```bash
    make gateway
    make forward-gateway
    ```
-   Open the **Incident Console** at `http://localhost:8081` (or in Cloud Shell click **Web Preview** > **Change port** > `8081`). Use the left navigation bar to explore the four console views:
-   - **Investigations** (`/`): Shows the active incident selector (`INC-402`, `INC-403`, `INC-409`), live `Target service telemetry (ledger-api)` SLO metrics, the actor compute state badge (`Ready on demand`, `Running`, or `Suspended · 0 vCPU`), three detail tabs (**Overview & workspace diff**, **Governance & policy log**, and **Trace & online evals**), and the right-docked **SRE triage agent** chat pane.
-   - **Session ledger & memory** (`/sessions`): Displays the zero-wake **Session Ledger** (`session.Event` turn history queryable at `0 vCPU` while the actor is `SUSPENDED`) and **Consolidated Memory** (**Gemini Memory Bank**) facts and search bar (wired in Module 02).
-   - **Skill & agent catalog** (`/catalog`): Lists versioned **Procedural Skills** (`ledger-pool-triage` `v1`/`v2` with `SHA-256` digests) in **Skill Registry** (wired in Module 03), discovered **A2A** Agent Cards, and governed **MCP** servers (`logging-mcp`, `container-mcp`, `ops-hub-mcp`) with tool safety annotations (`readOnlyHint` vs `destructiveHint`, wired in Module 04).
-   - **Architecture** (`/about`): Click the **Architecture** button in the left navigation (which opens `/about`) to explore the interactive animated SVG diagram of the **Actor Boundary** and click through the five signal flows across the gVisor sandbox, `sre-gateway`, and **Gemini platform**.
+   `http://localhost:8081` で **Incident Console** を開きます（Cloud Shell の場合は **ウェブ プレビュー** > **ポートを変更** > `8081` をクリックします）。左側のナビゲーションバーを使用して、4 つのコンソールビューを確認します。
+   - **Investigations**（`/`）: アクティブなインシデントセレクタ（`INC-402`、`INC-403`、`INC-409`）、ライブの `Target service telemetry (ledger-api)` SLO メトリクス、Actor のコンピュート状態バッジ（`Ready on demand`、`Running`、または `Suspended · 0 vCPU`）、3 つの詳細タブ（**Overview & workspace diff**、**Governance & policy log**、**Trace & online evals**）、および右側にドッキングされた **SRE triage agent** チャットペインが表示されます。
+   - **Session ledger & memory**（`/sessions`）: ゼロウェイクの **Session Ledger**（Actor が `SUSPENDED` のまま `0 vCPU` で照会可能な `session.Event` ターン履歴）と、**Consolidated Memory**（**Gemini Memory Bank**）のファクトおよび検索バー（モジュール 02 で接続）が表示されます。
+   - **Skill & agent catalog**（`/catalog`）: **Skill Registry** 内のバージョン管理された **Procedural Skills**（`SHA-256` ダイジェスト付きの `ledger-pool-triage` `v1`/`v2`、モジュール 03 で接続）、検出された **A2A** Agent Card、およびツールの安全性アノテーション（`readOnlyHint` と `destructiveHint`、モジュール 04 で接続）が付いたガバナンス対象 **MCP** サーバー（`logging-mcp`、`container-mcp`、`ops-hub-mcp`）が一覧表示されます。
+   - **Architecture**（`/about`）: 左側ナビゲーションの **Architecture** ボタンをクリックして（`/about` が開きます）、**Actor 境界** のインタラクティブなアニメーション SVG 図を確認し、gVisor サンドボックス、`sre-gateway`、**Gemini platform** 間を行き来する 5 つのシグナルフローをクリックして確認します。
 
-3. **Open `app/cmd/agent/main.go` in Cloud Shell Editor and complete `WORKSHOP(module-1)`.** Run the command below in Cloud Shell to open `app/cmd/agent/main.go` in the browser-based VS Code editor (or click **Open Editor** in the Cloud Shell toolbar):
+3. **Cloud Shell エディタで `app/cmd/agent/main.go` を開き、`WORKSHOP(module-1)` を完了します。** Cloud Shell で以下のコマンドを実行し、ブラウザベースの VS Code エディタで `app/cmd/agent/main.go` を開きます（または Cloud Shell ツールバーの **エディタを開く** をクリックします）。
    ```bash
    cloudshell edit app/cmd/agent/main.go
    ```
-   Notice that `app/.ko.yaml` packages `./cmd/agent` onto `alpine/git:latest` (under 5 s rebuilds) with `ledger-verify` compiled directly into `/ko-app/agent`, and `app/internal/agentruntime/workspace.go` provides four confined `/workspace` tools (`clone_repo`, `read_workspace_file`, `run_workspace_command`, and `stage_git_patch`).
+   `app/.ko.yaml` は `./cmd/agent` を `alpine/git:latest` 上にパッケージ化し（5 秒未満での再ビルド）、`ledger-verify` を `/ko-app/agent` に直接コンパイルして組み込んでいる点、また `app/internal/agentruntime/workspace.go` が `/workspace` に閉じ込められた 4 つのツール（`clone_repo`、`read_workspace_file`、`run_workspace_command`、`stage_git_patch`）を提供している点に注目してください。
 
-   In `app/cmd/agent/main.go`, locate the starter `buildRunner` function (lines 60–73):
+   `app/cmd/agent/main.go` 内で、スターターの `buildRunner` 関数（60〜73 行目）を見つけます。
    ```go
    func buildRunner(ctx context.Context, cfg agentruntime.Config, workspaceTools []tool.Tool) (*runner.Runner, error) {
    	// WORKSHOP(module-1): Wire brokerclient.NewModel, llmagent.New, and runner.New with workspaceTools.
@@ -70,7 +70,7 @@ In `ops-hub`, three simulated incidents are pre-seeded for the workshop:
    	return nil, nil
    }
    ```
-   Replace the entire `buildRunner` function (from `func buildRunner(...)` through its closing `}`) in `app/cmd/agent/main.go` with the complete `buildRunner` function below and save the file (`Ctrl+S` or `Cmd+S`—Cloud Shell Editor's Go tooling and `make build-agent` automatically add the required Go `import` packages):
+   `app/cmd/agent/main.go` の `buildRunner` 関数全体（`func buildRunner(...)` から対応する閉じ括弧 `}` まで）を以下の完全な `buildRunner` 関数で置き換えて保存します（`Ctrl+S` または `Cmd+S`。Cloud Shell エディタの Go ツールと `make build-agent` が必要な Go `import` パッケージを自動的に追加します）。
    ```go
    func buildRunner(ctx context.Context, cfg agentruntime.Config, workspaceTools []tool.Tool) (*runner.Runner, error) {
    	// 1. Create a keyless Gemini model client that routes /genai/* requests through sre-gateway.
@@ -111,24 +111,24 @@ In `ops-hub`, three simulated incidents are pre-seeded for the workshop:
    	})
    }
    ```
-   **What this code does:**
-   - `brokerclient.NewModel(ctx, cfg.BrokerURL, cfg.ModelName, nil)` initializes an ADK `model.LLM` backed by `google.golang.org/genai` (`genai.BackendEnterprise` / **Gemini platform**) pointed at `http://sre-gateway.workshop-301.svc.cluster.local:8080/genai` with zero API keys or bearer tokens inside the sandbox; `sre-gateway` attaches real GKE Workload Identity credentials outside the Actor Boundary.
-   - `session.InMemoryService()` stores turn history in memory inside the sandbox for Module 01 (you will upgrade this to external **Gemini Sessions** and **Gemini Memory Bank** in Module 02).
-   - `llmagent.New(...)` and `runner.New(...)` wire the `sre_triage_agent` system instruction (`agentruntime.DefaultInstruction`) and the four `/workspace` tools (`clone_repo`, `read_workspace_file`, `run_workspace_command`, `stage_git_patch`) into an executable ADK Go v2 `Runner`.
+   **このコードの動作:**
+   - `brokerclient.NewModel(ctx, cfg.BrokerURL, cfg.ModelName, nil)` は、`google.golang.org/genai`（`genai.BackendEnterprise` / **Gemini platform**）をバックエンドとする ADK `model.LLM` を初期化し、サンドボックス内の API キーやベアラートークンをゼロにしたまま `http://sre-gateway.workshop-301.svc.cluster.local:8080/genai` へ向けます。`sre-gateway` が Actor 境界の外側で実際の GKE Workload Identity 認証情報を付与します。
+   - `session.InMemoryService()` はモジュール 01 の間、ターン履歴をサンドボックス内のメモリに保存します（モジュール 02 で外部の **Gemini Sessions** と **Gemini Memory Bank** にアップグレードします）。
+   - `llmagent.New(...)` と `runner.New(...)` は、`sre_triage_agent` のシステム指示（`agentruntime.DefaultInstruction`）と 4 つの `/workspace` ツール（`clone_repo`、`read_workspace_file`、`run_workspace_command`、`stage_git_patch`）を実行可能な ADK Go v2 `Runner` に接続します。
 
-4. **Build `sre-agent-v1` via `ko` and warm its Golden Snapshot.** Inspect `modules/01-actor-boundary/manifests/template-v1.yaml.tmpl` (`port: 80` wakeup probe, `NET_BIND_SERVICE`, `768Mi` sandbox memory limit leaving `256Mi` headroom inside the `1Gi` worker pod, `SNAPSHOT_FIDELITY_MEMORY`, `/workspace` `durableDir`, and **zero** credentials):
+4. **`ko` で `sre-agent-v1` をビルドし、Golden Snapshot をウォーム化します。** `modules/01-actor-boundary/manifests/template-v1.yaml.tmpl`（`port: 80` ウェイクアッププローブ、`NET_BIND_SERVICE`、`1Gi` ワーカー Pod 内に `256Mi` のヘッドルームを残す `768Mi` サンドボックスメモリ制限、`SNAPSHOT_FIDELITY_MEMORY`、`/workspace` `durableDir`、および認証情報 **ゼロ**）を確認します。
    ```bash
    make build-agent
    scripts/render.sh modules/01-actor-boundary/manifests/template-v1.yaml.tmpl | kubectl ate create actor-template -f -
    kubectl ate get actor-template sre-agent-v1 -a "$ATESPACE" -o yaml
    ```
-   Wait ~15–25 seconds until `status.goldenSnapshotStatus.goldenTag.name` is populated (the loop stops early if `.errorMessage` appears):
+   `status.goldenSnapshotStatus.goldenTag.name` に値が入るまで約 15〜25 秒待ちます（`.errorMessage` が出現した場合、ループは早期終了します）。
    ```bash
    until kubectl ate get actor-template sre-agent-v1 -a "$ATESPACE" -o json 2>/dev/null | jq -e '.status.goldenSnapshotStatus | (.goldenTag.name // .errorMessage)' >/dev/null; do sleep 2; done
    kubectl ate get actor-template sre-agent-v1 -a "$ATESPACE"
    ```
 
-5. **Dispatch Turn 1 on `INC-402` (via Incident Console or `curl`).** Either click the **Triage INC-402** preset chip above the chat input in the right-docked **SRE triage agent** pane at `http://localhost:8081` (**Investigations** view, or via `⌘K`) and press **Send**, or run:
+5. **`INC-402` に対してターン 1 をディスパッチします（Incident Console または `curl` 経由）。** `http://localhost:8081`（**Investigations** ビュー、または `⌘K`）の右ドックにある **SRE triage agent** ペインでチャット入力欄の上にある **Triage INC-402** プリセットチップをクリックして **Send** を押すか、次のコマンドを実行します。
    ```bash
    curl -s -X POST http://localhost:8081/api/chat \
      -H 'Content-Type: application/json' \
@@ -137,29 +137,29 @@ In `ops-hub`, three simulated incidents are pre-seeded for the workshop:
        "prompt": "Investigate INC-402 by cloning ledger-api into /workspace, inspecting config/pool.yaml and pool/store.go, and running ledger-verify."
      }' | jq .
    ```
-   Observe what happened across the Actor Boundary:
-   - `sre-gateway` called `EnsureActor` on `ateapi` to instantiate `inc-402` from `sre-agent-v1`'s Golden Snapshot and attached the default-deny `modules/01-actor-boundary/manifests/egress-policy.yaml.tmpl` allowing traffic strictly to `sre-gateway.${NAMESPACE}.svc.cluster.local`:
+   Actor 境界を越えて何が起きたかを確認します。
+   - `sre-gateway` は `ateapi` 上で `EnsureActor` を呼び出して `sre-agent-v1` の Golden Snapshot から `inc-402` をインスタンス化し、デフォルト拒否の `modules/01-actor-boundary/manifests/egress-policy.yaml.tmpl` をアタッチしてトラフィックを `sre-gateway.${NAMESPACE}.svc.cluster.local` のみに許可しました。
      ```bash
      kubectl ate get egress-policy inc-402 -a "$ATESPACE" -o yaml
      ```
-   - `atenet-router` restored `inc-402` on a warm worker pod and routed `POST /turn` over mTLS.
-   - Inside `/workspace`, the keyless ADK Go v2 `Runner` executed `clone_repo` (`/ops/git/ledger-api.git`), `read_workspace_file` (`config/pool.yaml` and `pool/store.go`), and `run_workspace_command` (`ledger-verify`), identifying both the `max_open_conns: 2` / `idle_timeout_seconds: 0` cap and the missing `defer rows.Close()` before `rows.ValidateChecksum()` in `ReconcileTransfer`.
+   - `atenet-router` はウォーム状態のワーカー Pod 上で `inc-402` を復元し、mTLS 経由で `POST /turn` をルーティングしました。
+   - `/workspace` 内で、キーレスの ADK Go v2 `Runner` が `clone_repo`（`/ops/git/ledger-api.git`）、`read_workspace_file`（`config/pool.yaml` および `pool/store.go`）、`run_workspace_command`（`ledger-verify`）を実行し、`max_open_conns: 2` / `idle_timeout_seconds: 0` の制限と、`ReconcileTransfer` 内の `rows.ValidateChecksum()` の前に `defer rows.Close()` が欠落していることの両方を特定しました。
 
-6. **Watch `inc-402` auto-suspend to `0 vCPU` after `15s` idle.** Wait ~15 seconds and inspect the actor fleet:
+6. **`15s` のアイドル状態の後、`inc-402` が `0 vCPU` に自動サスペンドする様子を観察します。** 約 15 秒待ってから、Actor フリートを検査します。
    ```bash
    kubectl ate get actors -a "$ATESPACE"
    curl -s http://localhost:8081/api/actors | jq .
    ```
-   `inc-402` transitions from `RUNNING` to `SUSPENDED` in Cloud Storage (`0 vCPU`, freeing its `WorkerPool` slot), while the **Incident Console** continues displaying the cached `/workspace` checkout status and governance log without waking the actor!
+   `inc-402` は Cloud Storage 内で `RUNNING` から `SUSPENDED` に遷移します（`0 vCPU` となり、`WorkerPool` スロットが解放されます）。一方、**Incident Console** は Actor を起動せずに、キャッシュされた `/workspace` チェックアウトステータスとガバナンスログを引き続き表示します。
 
-## Checkpoint
+## チェックポイント
 
-Verify your Module 01 state:
+モジュール 01 の状態を検証します。
 
 ```bash
 make verify MODULE=1
 ```
 
-**Need to catch up or reset a broken template?** Run `make catch-up MODULE=2` (add `RESET=1` if you created `sre-agent-v1` before saving your `WORKSHOP(module-1)` edit).
+**追いつく必要がありますか？または壊れたテンプレートをリセットしますか？** `make catch-up MODULE=2` を実行してください（`WORKSHOP(module-1)` の編集を保存する前に `sre-agent-v1` を作成した場合は `RESET=1` を追加してください）。
 
-Next: [Session ledger and consolidated memory](../02-sessions-and-memory/README.md)
+次へ: [セッション台帳（Session Ledger）と統合メモリ](../02-sessions-and-memory/README.md)

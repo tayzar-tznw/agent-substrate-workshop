@@ -13,25 +13,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Verifies AGENTS.md invariants on qwiklabs/en.md, diagram sync against modules/img/, and the
+# Verifies AGENTS.md invariants on qwiklabs/ja.md, diagram sync against modules/img/, and the
 # pre-warmed contract assumed by CloudVLab/gcp-devrel-content (labs/gke004-kubecon-2026 and labs/gke005-agent-substrate-intro).
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DOC="$ROOT/qwiklabs/en.md"
+DOC="$ROOT/qwiklabs/ja.md"
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails+1)); fi; }
 
 # Markdown & Qwiklabs bundle invariants (AGENTS.md)
-check "qwiklabs/en.md starts with an H1 heading (no YAML frontmatter)" \
+check "qwiklabs/ja.md starts with an H1 heading (no YAML frontmatter)" \
   "[[ \"\$(head -n1 '$DOC')\" == '# '* ]]"
-check "qwiklabs/en.md has no claat Duration: lines" \
+check "qwiklabs/ja.md has no claat Duration: lines" \
   "! grep -qE '^Duration:' '$DOC'"
-check "qwiklabs/en.md has no optional-lab appendix, references, or paths" \
-  "! grep -qiE '^## Appendix: Optional content|optional lab|optional/[A-J]-' '$DOC'"
-check "qwiklabs/en.md omits ### Clean up" \
-  "! grep -qE '^### Clean up' '$DOC'"
-check "qwiklabs/en.md omits Next: navigation lines" \
-  "! grep -qE '^Next: \[' '$DOC'"
+check "qwiklabs/ja.md has no optional-lab appendix, references, or paths" \
+  "! grep -qiE '^## (Appendix: Optional content|付録: オプションコンテンツ)|optional lab|オプションラボ|optional/[A-J]-' '$DOC'"
+check "qwiklabs/ja.md omits ### クリーンアップ" \
+  "! grep -qE '^### (Clean up|クリーンアップ)' '$DOC'"
+check "qwiklabs/ja.md omits Next: / 次へ: navigation lines" \
+  "! grep -qE '^(Next|次へ): \[' '$DOC'"
 
 # Links outside fenced code blocks must be absolute https:// URLs or img/*.svg references.
 bad_links="$(python3 - "$DOC" <<'PY'
@@ -46,7 +46,7 @@ for m in re.finditer(r"!?\[[^\]]*\]\(([^)]+)\)", txt):
 PY
 )"
 # shellcheck disable=SC2034 # bad_links is read inside the eval'd check() string below
-check "qwiklabs/en.md uses only https:// links and img/*.svg diagrams" "[[ -z \"\$bad_links\" ]]"
+check "qwiklabs/ja.md uses only https:// links and img/*.svg diagrams" "[[ -z \"\$bad_links\" ]]"
 
 # Referenced diagrams must exist in qwiklabs/img/ and match modules/img/.
 referenced_imgs="$(python3 - "$DOC" <<'PY'
@@ -57,7 +57,7 @@ imgs = sorted(set(re.findall(r"!\[[^\]]*\]\((img/[^)]+\.svg)\)", txt)))
 print("\n".join(imgs))
 PY
 )"
-check "qwiklabs/en.md references at least 5 diagrams" \
+check "qwiklabs/ja.md references at least 5 diagrams" \
   "(( \$(printf '%s\n' \"\$referenced_imgs\" | grep -c .) >= 5 ))"
 while IFS= read -r rel; do
   [[ -z "$rel" ]] && continue
@@ -67,11 +67,11 @@ while IFS= read -r rel; do
 done <<<"$referenced_imgs"
 
 # Pre-warmed Qwiklabs flow & cross-repo contract (GKE004 bootstrap-substrate.sh & Task 1)
-check "qwiklabs/en.md references .prewarm/workshop-prewarm.tar.gz and kubectl ate --help" \
+check "qwiklabs/ja.md references .prewarm/workshop-prewarm.tar.gz and kubectl ate --help" \
   "grep -qF '.prewarm/workshop-prewarm.tar.gz' '$DOC' && grep -qF 'kubectl ate --help' '$DOC'"
-check "qwiklabs/en.md runs make verify MODULE=0 and fallback MODULE=1 in Setup" \
+check "qwiklabs/ja.md runs make verify MODULE=0 and fallback MODULE=1 in Setup" \
   "grep -qF 'make verify MODULE=0' '$DOC' && grep -qF 'make catch-up MODULE=1' '$DOC'"
-check "qwiklabs/en.md keeps Architecture tour and Hello actor as full hands-on sections" \
+check "qwiklabs/ja.md keeps Architecture tour and Hello actor as full hands-on sections" \
   "! grep -qiF 'Optional walkthrough' '$DOC' &&
    grep -qF 'WORKSHOP(module-2)' '$DOC' &&
    grep -qF 'make build-agent' '$DOC' &&
@@ -93,7 +93,7 @@ check "workshop.env.example keeps pre-warm resource defaults (bucket, AR repo, n
 check "app/cmd/egressctl/main.go exists for GKE004 prewarm build" \
   "[[ -f '$ROOT/app/cmd/egressctl/main.go' ]]"
 
-bad_backtick_angles="$(python3 - "$ROOT/README.md" "$ROOT/codelabs/en.md" "$ROOT/qwiklabs/en.md" "$ROOT"/modules/*/README.md "$ROOT"/optional/*/README.md <<'PY'
+bad_backtick_angles="$(python3 - "$ROOT/README.md" "$ROOT/codelabs/ja.md" "$ROOT/qwiklabs/ja.md" "$ROOT"/modules/*/README.md "$ROOT"/optional/*/README.md <<'PY'
 import re, sys
 for path in sys.argv[1:]:
     with open(path, encoding="utf-8") as fh:

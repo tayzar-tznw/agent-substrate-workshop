@@ -1,42 +1,25 @@
-# Optional lab J — Egress credential injection (60–90 min)
+# オプションラボ J — 下り（egress）認証情報インジェクション (60–90 min)
 
-> **Cluster impact:** Namespace-scoped (`workshop` and `workshop-secrets`), plus a one-line entry in `ate-system`'s `k8s-credential-provider-namespace-policy` `ConfigMap`. Safe to run alongside the rest of the workshop.
+> **クラスタへの影響:** Namespace スコープ（`workshop` および `workshop-secrets`）に加え、`ate-system` の `k8s-credential-provider-namespace-policy` `ConfigMap` への 1 行のエントリ追加のみ。他のワークショップと並行して安全に実行できます。
 
-**Goal:** let an actor call an authenticated external API without ever holding the credential.
-`HttpRuleEffects.replace_headers` lets a matching `https` rule replace a placeholder request header with a value that comes
-from an `ate-secret://PROVIDER_CLASS/PROVIDER_NAME/TAIL` reference
-(`api/ateapi/v1/ateapi.proto`, `CredentialHeader`), resolved at request time by dialing a
-**credential provider**, a small gRPC service (`api/credprovider/v1/credprovider.proto`).
+**目標:** Actor に認証情報を一切保持させることなく、認証が必要な外部 API を呼び出せるようにします。
+`HttpRuleEffects.replace_headers` を使用すると、一致する `https` ルールによってプレースホルダーのリクエストヘッダーを `ate-secret://PROVIDER_CLASS/PROVIDER_NAME/TAIL` 参照（`api/ateapi/v1/ateapi.proto`、`CredentialHeader`）から取得した値に置き換えることができます。この値は、小さな gRPC サービスである **credential provider**（`api/credprovider/v1/credprovider.proto`）をリクエスト時に呼び出すことで解決されます。
 
-> **Fact-checked against the substrate checkout at `SUBSTRATE_REF` (v1.0.0):** substrate ships the built-in
-> `k8s.io` provider (`cmd/credential-provider/kubernetes-secrets`) with manifests in
-> `manifests/egress-credential-injection/` and a guide in `docs/egress-credential-injection.md`. It resolves
-> `ate-secret://k8s.io/default/NAMESPACE/SECRET/KEY` from a Kubernetes Secret, and it denies by default:
-> a ConfigMap (`k8s-credential-provider-namespace-policy`) lists which atespace may read which namespaces.
-> In `v0.4.0`+, the egress gateway always runs with MITM TLS termination enabled (`egress-mitm.ate.dev` CA) and
-> `ate-setup deploy` requires `--credential-provider` (`{"name":"k8s.io"}`, `{"enabled":false}`, or a custom
-> `{"class":…,"endpoint":…}`). The workshop's `make install` passes `--credential-provider='{"name":"k8s.io"}'`,
-> which deploys `k8s-credential-provider`, its `NetworkPolicy`, and `atenet-egress` wired to it out of the box.
+> **`SUBSTRATE_REF`（v1.0.0）の Substrate チェックアウトに対してファクトチェック済み:** Substrate には組み込みの `k8s.io` プロバイダー（`cmd/credential-provider/kubernetes-secrets`）が同梱されており、マニフェストは `manifests/egress-credential-injection/`、ガイドは `docs/egress-credential-injection.md` にあります。これは `ate-secret://k8s.io/default/NAMESPACE/SECRET/KEY` を Kubernetes Secret から解決し、デフォルトでは拒否（deny-by-default）します。どの Atespace がどの Namespace を読み取れるかは ConfigMap（`k8s-credential-provider-namespace-policy`）に一覧表示されます。`v0.4.0` 以降では、egress ゲートウェイは常に MITM TLS 終端（`egress-mitm.ate.dev` CA）を有効にして実行され、`ate-setup deploy` には `--credential-provider`（`{"name":"k8s.io"}`、`{"enabled":false}`、またはカスタムの `{"class":…,"endpoint":…}`）が必要です。このワークショップの `make install` は `--credential-provider='{"name":"k8s.io"}'` を渡すため、`k8s-credential-provider`、その `NetworkPolicy`、およびそれに接続された `atenet-egress` が最初からデプロイされます。
 
-**You'll need:**
-- `ko`, and an API key for any HTTPS API. The steps use `https://httpbin.org`, which needs no real key and
-  echoes the headers it received back to you, so you can see the injected header.
+**前提条件:**
+- `ko`、および任意の HTTPS API 用の API キー。手順では `https://httpbin.org` を使用します。これには実際のキーは不要で、受け取ったヘッダーをそのままエコーバックするため、注入されたヘッダーを確認できます。
 
-1. Read `docs/egress-credential-injection.md`, `api/credprovider/v1/credprovider.proto` (the one-RPC plugin contract), and the `k8s.io`
-   provider in `cmd/credential-provider/kubernetes-secrets` and its manifests in `manifests/egress-credential-injection/`.
-2. **Verify the credential provider is running.** Because `make install` passes `--credential-provider='{"name":"k8s.io"}'`,
-   `k8s-credential-provider` and `atenet-egress` are already deployed and wired together:
+1. `docs/egress-credential-injection.md`、`api/credprovider/v1/credprovider.proto`（単一 RPC のプラグインコントラクト）、`cmd/credential-provider/kubernetes-secrets` にある `k8s.io` プロバイダー、および `manifests/egress-credential-injection/` 内のマニフェストを読みます。
+2. **credential provider が実行中であることを確認する。** `make install` が `--credential-provider='{"name":"k8s.io"}'` を渡しているため、`k8s-credential-provider` と `atenet-egress` はすでにデプロイされ接続されています。
    ```bash
    kubectl -n ate-system rollout status deploy/k8s-credential-provider
    kubectl -n ate-system get networkpolicy k8s-credential-provider
    kubectl -n ate-system logs deploy/atenet-egress --all-containers | grep 'egress credential injection enabled'
    make forward-router   # step 5 sends requests through localhost:8080
    ```
-   *(If you installed the cluster with `ATE_CREDENTIAL_PROVIDER='{"enabled":false}'`, enable `k8s.io` now with
-   `(cd .workshop/substrate && GOWORK=off go run ./cmd/ate-setup deploy atenet --credential-provider='{"name":"k8s.io"}') && make patch-router && make forward-router`.)*
-3. Put your API key in a Secret, say `example-api` with key `token` in namespace `workshop-secrets`, and add a
-   `k8s-credential-provider-namespace-policy` entry letting atespace `workshop` read `workshop-secrets`. The provider reads its
-   policy only at startup, so restart it afterwards:
+   *（`ATE_CREDENTIAL_PROVIDER='{"enabled":false}'` を指定してクラスタをインストールした場合は、今すぐ次のコマンドで `k8s.io` を有効化してください: `(cd .workshop/substrate && GOWORK=off go run ./cmd/ate-setup deploy atenet --credential-provider='{"name":"k8s.io"}') && make patch-router && make forward-router`。）*
+3. `workshop-secrets` Namespace 内に `token` というキーを持つ `example-api` などの Secret に API キーを格納し、Atespace `workshop` に `workshop-secrets` の読み取りを許可するエントリを `k8s-credential-provider-namespace-policy` に追加します。プロバイダーは起動時にのみポリシーを読み込むため、その後に再起動してください。
    ```bash
    kubectl create namespace workshop-secrets
    kubectl -n workshop-secrets create secret generic example-api --from-literal=token=my-demo-token
@@ -48,17 +31,9 @@ from an `ate-secret://PROVIDER_CLASS/PROVIDER_NAME/TAIL` reference
    kubectl -n ate-system rollout restart deploy/k8s-credential-provider
    kubectl -n ate-system rollout status deploy/k8s-credential-provider
    ```
-   (The default `ConfigMap` starts with `policies: []` and a commented-out `team-a` / `ns1` example under `data.namespace-policy.yaml`; replace `policies: []` with the block above.)
-4. Extend `egress-gateway.yaml` with an `https` rule whose `effects.replaceHeaders` replaces the
-   `Authorization` header (`prefix: "Bearer "`) with the credential from
-   `ate-secret://k8s.io/default/workshop-secrets/example-api/token`. `effects` belongs to the `https` rule,
-   next to `hostnames`; [`egress-fetch.yaml`](egress-fetch.yaml) has the finished shape.
-5. Add a `/fetch` route to a copy of the agent that calls the API with a placeholder `Authorization: Bearer placeholder` header
-   ([`app/cmd/agent-fetch`](../../app/cmd/agent-fetch/main.go) is a finished version). The actor also needs to
-   trust both the egress gateway's MITM CA (`egress-mitm.ate.dev`) and public root CAs (`system-roots.ate.dev`).
-   [`template.yaml.tmpl`](template.yaml.tmpl) is agent-v3 plus a `systemInfo` volume with
-   `trustBundle.names: [egress-mitm.ate.dev, system-roots.ate.dev]` and `SSL_CERT_FILE`
-   (substrate's `docs/egress-trust-bundle.md` explains both):
+   （デフォルトの `ConfigMap` は、`data.namespace-policy.yaml` の下に `policies: []` とコメントアウトされた `team-a` / `ns1` の例が含まれています。`policies: []` を上記のブロックに置き換えてください。）
+4. `egress-gateway.yaml` を拡張し、`effects.replaceHeaders` を持つ `https` ルールを追加して、`Authorization` ヘッダー（`prefix: "Bearer "`）を `ate-secret://k8s.io/default/workshop-secrets/example-api/token` からの認証情報で置き換えるようにします。`effects` は `https` ルール内の `hostnames` の隣に記述します。完成版は [`egress-fetch.yaml`](egress-fetch.yaml) にあります。
+5. プレースホルダーの `Authorization: Bearer placeholder` ヘッダーを付けて API を呼び出す `/fetch` ルートを、エージェントのコピーに追加します（[`app/cmd/agent-fetch`](../../app/cmd/agent-fetch/main.go) が完成版です）。Actor はまた、egress ゲートウェイの MITM CA（`egress-mitm.ate.dev`）とパブリックルート CA（`system-roots.ate.dev`）の両方を信頼する必要があります。[`template.yaml.tmpl`](template.yaml.tmpl) は、`agent-v3` に `trustBundle.names: [egress-mitm.ate.dev, system-roots.ate.dev]` と `SSL_CERT_FILE` を備えた `systemInfo` ボリュームを追加したものです（両方について Substrate の `docs/egress-trust-bundle.md` で説明されています）。
    ```bash
    export FETCH_IMAGE="$(cd app && ko build --base-import-paths ./cmd/agent-fetch)"
    scripts/render.sh optional/J-credential-injection/template.yaml.tmpl | kubectl ate create actor-template -f -
@@ -68,17 +43,10 @@ from an `ate-secret://PROVIDER_CLASS/PROVIDER_NAME/TAIL` reference
    curl -s -H 'ate-target-actor: workshop/fetch1' 'localhost:8080/fetch?url=https://httpbin.org/headers'
    curl -s -H 'ate-target-actor: workshop/fetch1' 'localhost:8080/fetch?url=https://example.com/'   # egress denied
    ```
-   httpbin's reply shows `"Authorization": "Bearer my-demo-token"`, replacing the agent's placeholder. Now show
-   the key is nowhere the actor's owner can see: `kubectl ate get actor-template agent-fetch-v1 -a workshop -o yaml`,
-   `kubectl ate get actor fetch1 -a workshop -o yaml`, `scripts/egress.sh get --actor=fetch1`, and the actor's
-   logs in Logs Explorer all hold only the `ate-secret://` URI. Only the provider and the egress gateway ever saw
-   the key. (One caveat: httpbin *echoes* the header back, so after this call the key is in the actor's memory,
-   and in its next `SNAPSHOT_FIDELITY_MEMORY` snapshot. A real API doesn't echo credentials.)
-6. Compare with the gateway pattern (Module 4: the gateway holds the model credential and the actor never
-   calls out at all). When would you use each — an actor egress rule with provider-injected auth, vs. keeping
-   the call entirely on the always-on tier?
+   httpbin の応答には、エージェントのプレースホルダーを置き換えた `"Authorization": "Bearer my-demo-token"` が表示されます。次に、Actor の所有者が見ることができる場所のどこにもキーが存在しないことを確認します。`kubectl ate get actor-template agent-fetch-v1 -a workshop -o yaml`、`kubectl ate get actor fetch1 -a workshop -o yaml`、`scripts/egress.sh get --actor=fetch1`、および Logs Explorer 内の Actor のログにはすべて `ate-secret://` URI のみが含まれます。キーを目にしたのはプロバイダーと egress ゲートウェイだけです。（1 つ注意点があります: httpbin はヘッダーを**エコーバック**するため、この呼び出しの後はキーが Actor のメモリ内および次の `SNAPSHOT_FIDELITY_MEMORY` スナップショット内に残ります。実際の API は認証情報をエコーバックしません。）
+6. ゲートウェイパターン（モジュール 4: ゲートウェイがモデル認証情報を保持し、Actor は外部を一切呼び出さない）と比較してください。プロバイダーによって認証が注入される Actor egress ルールを使うべきケースと、呼び出し全体を常時稼働（always-on）層にとどめるべきケースは、それぞれどのような場合でしょうか？
 
-## Clean up
+## クリーンアップ
 
 ```bash
 kubectl ate delete actor fetch1 -a workshop

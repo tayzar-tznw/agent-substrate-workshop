@@ -1,57 +1,57 @@
-# Agent Substrate Workshop on GKE
+# GKE 上の Agent Substrate ワークショップ
 
-Hands-on workshop curriculum for building, operating, and governing stateful AI agent fleets on [Agent Substrate](https://github.com/agent-substrate/substrate) (`v1.0.0`) on Google Kubernetes Engine (GKE).
+Google Kubernetes Engine（GKE）上の [Agent Substrate](https://github.com/agent-substrate/substrate)（`v1.0.0`）で、ステートフルな AI エージェントフリートを構築、運用、ガバナンスするためのハンズオンワークショップカリキュラムです。
 
-This repository contains two workshops:
+このリポジトリには 2 つのワークショップが含まれています。
 
-| Workshop | Title | Audience & Focus | Code & Guide |
+| ワークショップ | タイトル | 対象者と重点分野 | コードとガイド |
 |---|---|---|---|
-| **Intro** | [Untrusted Code on Secure Runtimes: Agent Substrate on Kubernetes](intro/README.md) | Platform engineers, Kubernetes operators, and AI infrastructure builders learning Substrate fundamentals. | [`intro/`](intro/) |
-| **Gemini platform** | [Enterprise AI Agents with Agent Substrate and Gemini platform on GKE](gemini-platform/README.md) | Enterprise SRE, platform security, and AI agent developers building governed, stateful ADK agents across the Actor Boundary. | [`gemini-platform/`](gemini-platform/) |
+| **Intro** | [信頼できないコードをセキュアなランタイムで実行: Kubernetes 上の Agent Substrate](intro/README.md) | Substrate の基礎を学ぶプラットフォームエンジニア、Kubernetes オペレーター、AI インフラストラクチャ構築者向け。 | [`intro/`](intro/) |
+| **Gemini platform** | [GKE 上の Agent Substrate と Gemini platform によるエンタープライズ AI エージェント](gemini-platform/README.md) | Actor 境界を越えてガバナンスされたステートフルな ADK エージェントを構築するエンタープライズ SRE、プラットフォームセキュリティ、AI エージェント開発者向け。 | [`gemini-platform/`](gemini-platform/) |
 
 ---
 
-## Workshops
+## ワークショップ一覧
 
-### [Intro: Untrusted Code on Secure Runtimes](intro/README.md)
+### [Intro: 信頼できないコードをセキュアなランタイムで実行](intro/README.md)
 
-Build and operate your own fleet of AI agents on Agent Substrate, starting from a bare GKE cluster. In ~85 minutes across 8 core modules:
-- Install Agent Substrate and understand the roles of `ateapi`, `atelet`, `router`, and `egress`.
-- Run sandboxed Go agents as Substrate **actors** inside `gVisor` sandboxes.
-- Suspend and resume actors across worker nodes with millisecond warm restores from Cloud Storage memory snapshots.
-- Connect agents to Gemini through an always-on gateway and enforce deny-by-default egress policies.
-- Pack 20 concurrent agents onto 2 worker nodes using oversubscription, request parking, and idle auto-suspend.
-- Monitor fleet metrics and latency with Prometheus, PromQL, and Cloud Monitoring dashboards.
-- Dive deeper with 10 post-workshop optional labs in [`intro/optional/`](intro/optional/) covering `agent-substrate/env`, `google/ax`, custom idle triggers, snapshot branching, direct gRPC clients, HPA, agent swarms, Kata/Cloud-Hypervisor microVMs, and credential injection.
+素の GKE クラスタから始めて、Agent Substrate 上で独自の AI エージェントフリートを構築・運用します。8 つのコアモジュールを通じた約 85 分間の構成です:
+- Agent Substrate をインストールし、`ateapi`、`atelet`、`router`、`egress` の役割を理解します。
+- サンドボックス化された Go エージェントを Substrate の **Actor** として `gVisor` サンドボックス内で実行します。
+- Cloud Storage のメモリスナップショットからのミリ秒単位のウォームリストアにより、ワーカーノード間で Actor をサスペンドおよびレジュームします。
+- 常時稼働のゲートウェイを介してエージェントを Gemini に接続し、デフォルト拒否のエグレスポリシーを強制します。
+- オーバーサブスクリプション、リクエストパーキング、アイドル自動サスペンドを使用して、20 個の同時実行エージェントを 2 台のワーカーノードに集積します。
+- Prometheus、PromQL、Cloud Monitoring ダッシュボードでフリートのメトリクスとレイテンシを監視します。
+- [`intro/optional/`](intro/optional/) にある 10 個のワークショップ後オプションラボ（`agent-substrate/env`、`google/ax`、カスタムアイドルトリガー、スナップショット分岐、ダイレクト gRPC クライアント、HPA、エージェントスウォーム、Kata/Cloud-Hypervisor マイクロ VM、認証情報インジェクション）でさらに深掘りします。
 
-### [Gemini platform: Enterprise AI Agents on GKE](gemini-platform/README.md)
+### [Gemini platform: GKE 上のエンタープライズ AI エージェント](gemini-platform/README.md)
 
-Build, upgrade, govern, trace, and evaluate a stateful **ADK Go v2** (`google.golang.org/adk/v2`) **Platform SRE Triage Agent** running inside an **Agent Substrate (`v1.0.0`)** gVisor Actor on GKE, integrated across the Actor Boundary with **Gemini platform**. In ~95 minutes across 8 modules:
-- Enforce the **Actor Boundary**: a 100% keyless, default-deny gVisor Incident Actor communicating strictly through an always-on **Governed Broker** (`sre-gateway`) serving a Google Cloud Console-styled **Incident Console**.
-- Zero-wake state inspection with **Gemini Sessions** and cross-rollout / sibling-actor knowledge retention with **Gemini Memory Bank**.
-- Dynamic, zero-rebuild runtime diagnostic tool delivery with SHA-256-verified **Skill Registry** procedural skill bundles (`v1` -> `v2`).
-- A2A Agent Card publishing and MCP server discovery with **Agent Registry**, pausing high-blast-radius actions at an ADK **Remediation Gate** that suspends the Actor to Cloud Storage (`0 vCPU`) until operator approval.
-- Defense-in-depth zero-trust governance: GKE `Gateway` + `GCPAgentGateway` + `GCPAuthzPolicy`, Pod **Agent Identity** SPIFFE credentials, **Auth Manager** 3-legged OAuth (`S256` PKCE), live **Model Armor** prompt-injection blocking (`INC-409`), and `0`-token snapshot hygiene audits.
-- Export secret-scrubbed W3C **OpenTelemetry** GenAI spans to **Cloud Trace** and score live triage sessions with a pure-Go **Gemini platform** autorater (`make eval`).
+GKE 上の **Agent Substrate（`v1.0.0`）** gVisor Actor 内で動作し、Actor 境界を越えて **Gemini platform** と統合された、ステートフルな **ADK Go v2**（`google.golang.org/adk/v2`）**プラットフォーム SRE トリアージエージェント**を構築、アップグレード、ガバナンス、トレース、評価します。8 つのモジュールを通じた約 95 分間の構成です:
+- **Actor 境界**の強制: Google Cloud コンソール風の **Incident Console** を提供する常時稼働の **Governed Broker**（`sre-gateway`）のみを介して通信する、100% キーレスでデフォルト拒否の gVisor Incident Actor。
+- **Gemini Sessions** によるゼロウェイク状態検査、および **Gemini Memory Bank** によるロールアウト間 / 兄弟 Actor 間の知識保持。
+- SHA-256 検証済みの **Skill Registry** プロシージャルスキルバンドル（`v1` -> `v2`）による、再ビルド不要の動的ランタイム診断ツール配信。
+- **Agent Registry** での A2A Agent Card 公開と MCP サーバーディスカバリ、およびオペレーターの承認が得られるまで Actor を Cloud Storage にサスペンド（`0 vCPU`）する ADK **Remediation Gate** での高影響度アクションの一時停止。
+- 多層防御のゼロトラストガバナンス: GKE `Gateway` + `GCPAgentGateway` + `GCPAuthzPolicy`、Pod **Agent Identity** SPIFFE 認証情報、**Auth Manager** 3-legged OAuth（`S256` PKCE）、ライブ **Model Armor** プロンプトインジェクションブロック（`INC-409`）、および `0`-トークンのスナップショット衛生監査。
+- 機密情報がマスクされた W3C **OpenTelemetry** GenAI スパンを **Cloud Trace** にエクスポートし、Pure Go の **Gemini platform** 自動評価器（`make eval`）でライブセッションを採点します。
 
 ---
 
-## Quick Start
+## クイックスタート
 
-Each workshop is self-contained with its own configuration, manifests, solutions, and tests.
+各ワークショップは独自の設定、マニフェスト、ソリューション、テストを備えた自己完結型になっています。
 
 ```bash
-# Clone the repository
+# リポジトリをクローン
 git clone https://github.com/GoogleCloudPlatform/agent-substrate-workshop
 cd agent-substrate-workshop
 
-# Work on the Intro workshop
+# Intro ワークショップを進める場合
 cd intro
 cp workshop.env.example workshop.env
 make preflight
 make help
 
-# Or work on the Gemini platform workshop
+# または Gemini platform ワークショップを進める場合
 cd ../gemini-platform
 cp workshop.env.example workshop.env
 make preflight
@@ -60,36 +60,36 @@ make help
 
 ---
 
-## Testing & Quality Assurance
+## テストと品質保証
 
-Run offline test suites across both workshops from the root directory:
+ルートディレクトリから、両方のワークショップのオフラインテストスイートを実行します。
 
 ```bash
-# Test all workshops
+# すべてのワークショップをテスト
 make test
 
-# Test individual workshops
+# 個別のワークショップをテスト
 make test-intro
 make test-gemini-platform
 ```
 
 ---
 
-## Multi-Source Documentation Synchronization
+## マルチソース・ドキュメントの同期
 
-Workshop documentation across both tracks is maintained and synchronized for three publishing formats:
-1. **Modular Guide (`modules/`)**: Markdown sources of truth with step-by-step instructions, diagrams, and solution files.
-2. **DevSite Codelabs (`codelabs/en.md`)**: Single-page `claat`-compatible codelabs with step timings and optional appendix labs.
-3. **Google Skills / Qwiklabs (`qwiklabs/en.md`)**: Pre-warmed lab guides aligned with `CloudVLab/gcp-devrel-content` (`labs/gke005-agent-substrate-intro` for the Intro workshop; `labs/gke006-agent-substrate-platform` for the Gemini platform workshop).
+両トラックのワークショップドキュメントは、次の 3 つの公開形式向けに保守・同期されています。
+1. **モジュールガイド（`modules/`）**: ステップバイステップの手順、図表、ソリューションファイルを含む信頼できる唯一の情報源となる Markdown。
+2. **DevSite Codelabs（`codelabs/ja.md`）**: ステップの所要時間とオプションの付録ラボを含む、単一ページの `claat` 互換 Codelab。
+3. **Google Skills / Qwiklabs（`qwiklabs/ja.md`）**: `CloudVLab/gcp-devrel-content` に準拠した事前ウォームアップ済みラボガイド（Intro ワークショップは `labs/gke005-agent-substrate-intro`、Gemini platform ワークショップは `labs/gke006-agent-substrate-platform`）。
 
 ---
 
-## License and Disclaimers
+## ライセンスと免責事項
 
-This project is licensed under the Apache License, Version 2.0 — see [LICENSE](LICENSE) for details and [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
+このプロジェクトは Apache License, Version 2.0 の下でライセンスされています。詳細については [LICENSE](LICENSE)、コントリビューションガイドラインについては [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
 
-This project is intended for demonstration purposes only. It is not intended for use in a production environment.
+このプロジェクトはデモンストレーションのみを目的としています。本番環境での使用を意図したものではありません。
 
-Use of Google Cloud services in this workshop is subject to the [Google Cloud Terms of Service](https://cloud.google.com/terms) and the [Google Cloud Service Specific Terms](https://cloud.google.com/terms/service-terms).
+本ワークショップにおける Google Cloud サービスの利用には、[Google Cloud 利用規約](https://cloud.google.com/terms) および [Google Cloud サービス固有の利用規約](https://cloud.google.com/terms/service-terms) が適用されます。
 
-Eligibility for the [Google Open Source Software Vulnerability Rewards Program](https://bughunters.google.com/open-source-security) is determined by the [Google Open Source Software Vulnerability Reward Program Rules](https://bughunters.google.com/about/rules/open-source/google-open-source-software-vulnerability-reward-program-rules).
+[Google Open Source Software Vulnerability Rewards Program](https://bughunters.google.com/open-source-security) の対象資格は、[Google Open Source Software Vulnerability Reward Program Rules](https://bughunters.google.com/about/rules/open-source/google-open-source-software-vulnerability-reward-program-rules) によって決定されます。

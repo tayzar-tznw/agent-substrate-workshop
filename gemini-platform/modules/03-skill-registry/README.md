@@ -1,37 +1,37 @@
-# Dynamic procedural skills with Skill Registry (12 min)
+# Skill Registry による動的なプロシージャルスキル (12 min)
 
-In Module 02, rolling out `sre-agent-v1` -> `sre-agent-v2` demonstrated a fundamental operational rule of **Agent Substrate**: every container image edit creates a new `ActorTemplate`, warms a new **Golden Snapshot**, and replaces existing per-incident RAM checkpoints. If your team bakes SRE runbooks (`SKILL.md`) or diagnostic scripts (`*.sh`) directly into the agent container image, every runbook tweak triggers an image rebuild and **Golden Snapshot** churn across the fleet.
+モジュール 02 で `sre-agent-v1` -> `sre-agent-v2` をロールアウトしたことは、**Agent Substrate** の基本的な運用原則を示しました。コンテナイメージを編集するたびに新しい `ActorTemplate` が作成され、新しい **Golden Snapshot** がウォーム化され、既存のインシデントごとの RAM チェックポイントが置き換わります。チームが SRE ランブック（`SKILL.md`）や診断スクリプト（`*.sh`）をエージェントのコンテナイメージに直接焼き込むと、ランブックをわずかに調整するたびにイメージの再ビルドとフリート全体での **Golden Snapshot** の再生成（チャーン）が発生してしまいます。
 
-In Module 03, you decouple operational procedures from the container image by packaging `ledger-pool-triage` as a versioned **Procedural Skill** (`agentskills.io` archive format) in **Skill Registry** (`agentregistry.googleapis.com`) on **Gemini platform**, wiring ADK Go v2's `SkillToolset` (`google.golang.org/adk/v2/tool/skilltoolset`) into `sre-agent-v3` **once**, and rolling out `v1` -> `v2` at runtime with **zero container rebuilds** and **zero Golden Snapshot churn**.
+モジュール 03 では、`ledger-pool-triage` を **Gemini platform** 上の **Skill Registry**（`agentregistry.googleapis.com`）にバージョン管理された **Procedural Skill（プロシージャルスキル）**（`agentskills.io` アーカイブ形式）としてパッケージ化し、ADK Go v2 の `SkillToolset`（`google.golang.org/adk/v2/tool/skilltoolset`）を `sre-agent-v3` に **一度だけ** 組み込み、**コンテナの再ビルドゼロ** かつ **Golden Snapshot チャーンゼロ** で実行時に `v1` -> `v2` をロールアウトすることで、運用手順をコンテナイメージから分離します。
 
-![Dynamic Procedural Skill rollout from Skill Registry into the Incident Actor workspace without Golden Snapshot churn](../img/03-skill-registry.svg)
+![Golden Snapshot チャーンなしで Skill Registry から Incident Actor ワークスペースへ動的に Procedural Skill をロールアウトする図](../img/03-skill-registry.svg)
 
-## How `SkillToolset` and `RegistrySkillSource` work across the Actor Boundary
+## `SkillToolset` と `RegistrySkillSource` が Actor 境界を越えて動作する仕組み
 
-| Step | Component | Security & lifecycle contract |
+| ステップ | コンポーネント | セキュリティとライフサイクルのコントラクト |
 |---|---|---|
-| **1. Package & publish (`make publish-skill REV=v1\|v2`)** | `scripts/publish-skill.sh` -> **Skill Registry** & `sre-gateway` | Builds a deterministic `ZIP_STORED` archive from `SKILL.md` + `scripts/diagnose_pool.sh`, computes its `SHA-256` digest, publishes the immutable `SkillRevision` (`gcloud alpha agent-registry skills --location=global`), and updates `defaultRevision`. |
-| **2. Progressive disclosure (`available_skills` -> `load_skill`)** | ADK Go v2 `skilltoolset.New` + `brokerclient.NewSkillSource` | On each turn, `RegistrySkillSource` queries keyless `http://sre-gateway.${NAMESPACE}.svc.cluster.local:8080/agentregistry/skills` for the active `defaultRevision` and injects the lightweight `available_skills` XML catalog into the model prompt before loading full `SKILL.md` instructions via `load_skill`. |
-| **3. Integrity & archive hardening** | `app/internal/brokerclient/skills.go` | When `SKILL@REVISION` is not yet unpacked in `/workspace/.skills/`, the Actor downloads the `.zip` over `sre-gateway`, verifies its `SHA-256` digest in memory before touching disk, enforces zip-slip (`filepath.Clean` + separator prefix), symlink, file-count (≤ 64), and uncompressed size (≤ 10 MiB) bounds, and atomically activates `/workspace/.skills/ledger-pool-triage/` (`0755` on `scripts/*.sh`). |
-| **4. Sandboxed execution (`run_workspace_command`)** | gVisor **Incident Actor** (`/workspace/ledger-api`) | Executes `sh .skills/ledger-pool-triage/scripts/diagnose_pool.sh` inside the isolated `/workspace/ledger-api` git checkout with zero ambient cloud credentials. |
+| **1. パッケージ化と公開 (`make publish-skill REV=v1\|v2`)** | `scripts/publish-skill.sh` -> **Skill Registry** & `sre-gateway` | `SKILL.md` + `scripts/diagnose_pool.sh` から決定論的な `ZIP_STORED` アーカイブをビルドし、その `SHA-256` ダイジェストを計算してイミュータブルな `SkillRevision`（`gcloud alpha agent-registry skills --location=global`）を公開し、`defaultRevision` を更新します。 |
+| **2. 段階的開示 (`available_skills` -> `load_skill`)** | ADK Go v2 `skilltoolset.New` + `brokerclient.NewSkillSource` | 各ターンにおいて、`RegistrySkillSource` はキーレスの `http://sre-gateway.${NAMESPACE}.svc.cluster.local:8080/agentregistry/skills` にアクティブな `defaultRevision` を問い合わせ、`load_skill` 経由で完全な `SKILL.md` 指示を読み込む前に軽量な `available_skills` XML カタログをモデルプロンプトへ注入します。 |
+| **3. 整合性とアーカイブのハードニング** | `app/internal/brokerclient/skills.go` | `SKILL@REVISION` がまだ `/workspace/.skills/` に展開されていない場合、Actor は `sre-gateway` 経由で `.zip` をダウンロードし、ディスクに触れる前にメモリ内で `SHA-256` ダイジェストを検証し、zip-slip（`filepath.Clean` + セパレータプレフィックス）、シンボリックリンク、ファイル数（≤ 64）、および非圧縮サイズ（≤ 10 MiB）の上限を強制した上で、`/workspace/.skills/ledger-pool-triage/`（`scripts/*.sh` に `0755`）をアトミックに有効化します。 |
+| **4. サンドボックス実行 (`run_workspace_command`)** | gVisor **Incident Actor** (`/workspace/ledger-api`) | 分離された `/workspace/ledger-api` Git チェックアウト内で、環境内の常駐クラウド認証情報ゼロの状態で `sh .skills/ledger-pool-triage/scripts/diagnose_pool.sh` を実行します。 |
 
-## Steps
+## 手順
 
-1. **Inspect the `v1` and `v2` Procedural Skill bundles and publish `v1`.** Compare the two revisions under `modules/03-skill-registry/skills/ledger-pool-triage/`:
-   - `modules/03-skill-registry/skills/ledger-pool-triage/v1/SKILL.md` + `v1/scripts/diagnose_pool.sh`: inspects `config/pool.yaml` (`max_open_conns`, `idle_timeout_seconds`, `acquire_timeout_ms`) and outputs baseline saturation diagnostics stamped with `SKILL_REVISION=v1`.
-   - `modules/03-skill-registry/skills/ledger-pool-triage/v2/SKILL.md` + `v2/scripts/diagnose_pool.sh`: inspects **both** `config/pool.yaml` and Go source files (`pool/store.go`) to pinpoint unclosed row cursors (`rows.ValidateChecksum()` returning before `defer rows.Close()` in `ReconcileTransfer`), stamped with `SKILL_REVISION=v2`.
+1. **`v1` および `v2` の Procedural Skill バンドルを確認し、`v1` を公開します。** `modules/03-skill-registry/skills/ledger-pool-triage/` 配下の 2 つのリビジョンを比較します。
+   - `modules/03-skill-registry/skills/ledger-pool-triage/v1/SKILL.md` + `v1/scripts/diagnose_pool.sh`: `config/pool.yaml`（`max_open_conns`、`idle_timeout_seconds`、`acquire_timeout_ms`）を検査し、`SKILL_REVISION=v1` が刻印されたベースラインの飽和診断を出力します。
+   - `modules/03-skill-registry/skills/ledger-pool-triage/v2/SKILL.md` + `v2/scripts/diagnose_pool.sh`: `config/pool.yaml` と Go ソースファイル（`pool/store.go`）の **両方** を検査して閉じられていない行カーソル（`ReconcileTransfer` 内で `defer rows.Close()` の前に `rows.ValidateChecksum()` がリターンする問題）を特定し、`SKILL_REVISION=v2` を刻印して出力します。
 
-   Publish `v1` as the active `defaultRevision`:
+   `v1` をアクティブな `defaultRevision` として公開します。
    ```bash
    source scripts/env.sh
    make publish-skill REV=v1
    ```
 
-2. **Open `app/cmd/agent/main.go` in Cloud Shell Editor and complete `WORKSHOP(module-3)`.** Run the command below in Cloud Shell to open `app/cmd/agent/main.go`:
+2. **Cloud Shell エディタで `app/cmd/agent/main.go` を開き、`WORKSHOP(module-3)` を完了します。** Cloud Shell で以下のコマンドを実行して `app/cmd/agent/main.go` を開きます。
    ```bash
    cloudshell edit app/cmd/agent/main.go
    ```
-   In `app/cmd/agent/main.go`, select the entire `buildRunner` function (from `func buildRunner(...)` through its closing `}`) and replace it with the complete `buildRunner` function below, then save the file (`Ctrl+S` or `Cmd+S`—Cloud Shell Editor's Go tooling and `make build-agent` automatically add `"google.golang.org/adk/v2/tool/skilltoolset"` to the `import` block while keeping `// WORKSHOP(module-4):` unchanged):
+   `app/cmd/agent/main.go` 内で `buildRunner` 関数全体（`func buildRunner(...)` から対応する閉じ括弧 `}` まで）を選択し、以下の完全な `buildRunner` 関数で置き換えて保存します（`Ctrl+S` または `Cmd+S`。Cloud Shell エディタの Go ツールと `make build-agent` は `// WORKSHOP(module-4):` を変更せずに `"google.golang.org/adk/v2/tool/skilltoolset"` を `import` ブロックに自動追加します）。
    ```go
    func buildRunner(ctx context.Context, cfg agentruntime.Config, workspaceTools []tool.Tool) (*runner.Runner, error) {
    	llm, err := brokerclient.NewModel(ctx, cfg.BrokerURL, cfg.ModelName, nil)
@@ -95,11 +95,11 @@ In Module 03, you decouple operational procedures from the container image by pa
    	})
    }
    ```
-   **What this code does:**
-   - `brokerclient.NewSkillSource(cfg.BrokerURL, cfg.WorkspaceDir, nil)` queries `sre-gateway/agentregistry/skills` on every turn for the active `defaultRevision`, verifies the `.zip` bundle's `SHA-256` digest in memory, and atomically extracts `SKILL.md` and `scripts/*.sh` into `/workspace/.skills/ledger-pool-triage/`.
-   - `skilltoolset.New(ctx, skilltoolset.Config{Source: skillSource})` registers ADK Go v2's `load_skill` toolset and progressive-disclosure prompt catalog so promoting `v1` -> `v2` in **Skill Registry** takes effect on the very next turn with zero image rebuilds and zero **Golden Snapshot** churn.
+   **このコードの動作:**
+   - `brokerclient.NewSkillSource(cfg.BrokerURL, cfg.WorkspaceDir, nil)` はターンごとに `sre-gateway/agentregistry/skills` にアクティブな `defaultRevision` を問い合わせ、メモリ内で `.zip` バンドルの `SHA-256` ダイジェストを検証し、`SKILL.md` と `scripts/*.sh` を `/workspace/.skills/ledger-pool-triage/` にアトミックに展開します。
+   - `skilltoolset.New(ctx, skilltoolset.Config{Source: skillSource})` は ADK Go v2 の `load_skill` ツールセットと段階的開示プロンプトカタログを登録するため、**Skill Registry** で `v1` -> `v2` に昇格させると、イメージの再ビルドゼロかつ **Golden Snapshot** のチャーンゼロで直後のターンから即座に反映されます。
 
-3. **Build `sre-agent-v3` once, warm its Golden Snapshot, and run `v1` on `INC-402`.** Build the agent image, create `modules/03-skill-registry/manifests/template-v3.yaml.tmpl`, and point `sre-gateway` at `sre-agent-v3`:
+3. **`sre-agent-v3` を一度だけビルドして Golden Snapshot をウォーム化し、`INC-402` 上で `v1` を実行します。** エージェントイメージをビルドし、`modules/03-skill-registry/manifests/template-v3.yaml.tmpl` を作成し、`sre-gateway` を `sre-agent-v3` に向けます。
    ```bash
    make build-agent
    scripts/render.sh modules/03-skill-registry/manifests/template-v3.yaml.tmpl | kubectl ate create actor-template -f -
@@ -108,12 +108,12 @@ In Module 03, you decouple operational procedures from the container image by pa
    DEFAULT_ACTOR_TEMPLATE=sre-agent-v3 make gateway
    make forward-gateway
    ```
-   Record the `sre-agent-v3` **Golden Snapshot** tag so you can verify it never changes when rolling out `v2`:
+   `v2` のロールアウト時に変化しないことを検証できるよう、`sre-agent-v3` の **Golden Snapshot** タグを記録しておきます。
    ```bash
    SNAP_BEFORE="$(kubectl ate get actor-template sre-agent-v3 -a "$ATESPACE" -o json | jq -r '.status.goldenSnapshotStatus.goldenTag.name')"
    echo "Golden Snapshot tag: $SNAP_BEFORE"
    ```
-   Dispatch an investigation turn asking `sre-agent-v3` to run `ledger-pool-triage` (`v1`) against `INC-402` and extract the `skill_output` lines from `diagnose_pool.sh`:
+   `sre-agent-v3` に `INC-402` に対して `ledger-pool-triage`（`v1`）を実行するよう求める調査ターンをディスパッチし、`diagnose_pool.sh` からの `skill_output` 行を抽出します。
    ```bash
    curl -s -X POST http://localhost:8081/api/chat \
      -H 'Content-Type: application/json' \
@@ -123,7 +123,7 @@ In Module 03, you decouple operational procedures from the container image by pa
        "prompt": "Run the ledger-pool-triage procedural skill against INC-402 and report the SKILL_REVISION findings."
      }' | jq '{actor_name, template, tool_steps: [(.tool_steps // [])[].name], skill_output: ([(.tool_steps // [])[] | (.result | fromjson? // {}) | select(.command == "sh") | .output | split("\n")[:-1]] | last // (.reply | split("\n")))}'
    ```
-   Expected output (`SKILL_REVISION=v1` — baseline `config/pool.yaml` check only):
+   期待される出力（`SKILL_REVISION=v1` — ベースラインの `config/pool.yaml` チェックのみ）:
    ```json
    {
      "actor_name": "inc-402",
@@ -144,15 +144,15 @@ In Module 03, you decouple operational procedures from the container image by pa
      ]
    }
    ```
-   Notice that `v1` (`CHECK_SCOPE=pool_config_baseline`) only inspects `config/pool.yaml` (`MAX_OPEN_CONNS=2`, `IDLE_TIMEOUT_SECONDS=0`) and does **not** inspect Go source code for unclosed row cursors.
+   `v1`（`CHECK_SCOPE=pool_config_baseline`）は `config/pool.yaml`（`MAX_OPEN_CONNS=2`、`IDLE_TIMEOUT_SECONDS=0`）のみを検査し、閉じられていない行カーソルがないか Go ソースコードを検査 **しない** 点に注目してください。
 
-4. **Publish `v2` and hot-reload on the resumed Incident Actor with zero rebuilds.** Without running `make build-agent` or modifying `ActorTemplate/sre-agent-v3`, publish revision `v2` and promote it to `defaultRevision`:
+4. **`v2` を公開し、再ビルドゼロでレジュームされた Incident Actor 上にホットリロードします。** `make build-agent` を実行したり `ActorTemplate/sre-agent-v3` を変更したりすることなく、リビジョン `v2` を公開して `defaultRevision` に昇格させます。
    ```bash
    make publish-skill REV=v2
    ```
-   Open `http://localhost:8081/catalog` (**Skill & agent catalog** in the **Incident Console**) and click **Inspect revisions** on `ledger-pool-triage`:
-   - Both immutable `SHA-256` revision pills (`v1` and `v2`) appear in the **Skill revisions** drawer, with `v2` marked as the active `defaultRevision`.
-   - Now send a follow-up turn to the existing `inc-402` Actor and compare `skill_output` against Step 3:
+   `http://localhost:8081/catalog`（**Incident Console** の **Skill & agent catalog**）を開き、`ledger-pool-triage` の **Inspect revisions** をクリックします。
+   - **Skill revisions** ドロワーに両方のイミュータブルな `SHA-256` リビジョンピル（`v1` と `v2`）が表示され、`v2` がアクティブな `defaultRevision` としてマークされています。
+   - ここで、既存の `inc-402` Actor に後続のターンを送信し、`skill_output` を手順 3 と比較します。
    ```bash
    curl -s -X POST http://localhost:8081/api/chat \
      -H 'Content-Type: application/json' \
@@ -162,7 +162,7 @@ In Module 03, you decouple operational procedures from the container image by pa
        "prompt": "Re-run the ledger-pool-triage procedural skill on INC-402 and report the updated SKILL_REVISION findings."
      }' | jq '{actor_name, template, tool_steps: [(.tool_steps // [])[].name], skill_output: ([(.tool_steps // [])[] | (.result | fromjson? // {}) | select(.command == "sh") | .output | split("\n")[:-1]] | last // (.reply | split("\n")))}'
    ```
-   Expected output (`SKILL_REVISION=v2` — adds Go cursor-leak detection in `pool/store.go`):
+   期待される出力（`SKILL_REVISION=v2` — `pool/store.go` での Go カーソルリーク検出を追加）:
    ```json
    {
      "actor_name": "inc-402",
@@ -184,25 +184,25 @@ In Module 03, you decouple operational procedures from the container image by pa
      ]
    }
    ```
-   **What changed between Step 3 and Step 4** (`skill_output`, `v1` vs. `v2`):
-   - `SKILL_REVISION` flipped from `SKILL_REVISION=v1` -> `SKILL_REVISION=v2` and `CHECK_SCOPE` expanded from `pool_config_baseline` -> `pool_config_and_cursor_leak`.
-   - Three new diagnostic lines appear at the bottom of `skill_output`: `CURSOR_LEAK_DETECTED=true`, `CURSOR_LEAK_LOCATION=pool/store.go:ReconcileTransfer`, and `CURSOR_LEAK_DETAIL=rows.ValidateChecksum() returns on checksum error before rows.Close() releases the pool slot`.
-   - All of this happened on the resumed `inc-402` Actor without rebuilding the container image or touching `ActorTemplate/sre-agent-v3`.
+   **手順 3 と手順 4 の間で変化した点**（`skill_output`、`v1` 対 `v2`）:
+   - `SKILL_REVISION` が `SKILL_REVISION=v1` -> `SKILL_REVISION=v2` に切り替わり、`CHECK_SCOPE` が `pool_config_baseline` -> `pool_config_and_cursor_leak` に拡張されました。
+   - `skill_output` の末尾に 3 つの新しい診断行が出現しました: `CURSOR_LEAK_DETECTED=true`、`CURSOR_LEAK_LOCATION=pool/store.go:ReconcileTransfer`、および `CURSOR_LEAK_DETAIL=rows.ValidateChecksum() returns on checksum error before rows.Close() releases the pool slot`。
+   - これらすべてが、コンテナイメージを再ビルドしたり `ActorTemplate/sre-agent-v3` に一切触れたりすることなく、レジュームされた `inc-402` Actor 上で実行されました。
 
-   Confirm `sre-agent-v3`'s **Golden Snapshot** tag is completely unchanged:
+   `sre-agent-v3` の **Golden Snapshot** タグがまったく変化していないことを確認します。
    ```bash
    SNAP_AFTER="$(kubectl ate get actor-template sre-agent-v3 -a "$ATESPACE" -o json | jq -r '.status.goldenSnapshotStatus.goldenTag.name')"
    [[ "$SNAP_BEFORE" == "$SNAP_AFTER" ]] && echo "Zero Golden Snapshot churn: $SNAP_AFTER"
    ```
 
-## Checkpoint
+## チェックポイント
 
-Verify your Module 03 state:
+モジュール 03 の状態を検証します。
 
 ```bash
 make verify MODULE=3
 ```
 
-**Need to catch up?** Run `make catch-up MODULE=4` (add `RESET=1` to rebuild `sre-agent-v3` from `modules/03-skill-registry/solution/main.go`).
+**追いつく必要がありますか？** `make catch-up MODULE=4` を実行してください（`modules/03-skill-registry/solution/main.go` から `sre-agent-v3` を再ビルドする場合は `RESET=1` を追加してください）。
 
-Next: [Agent Registry discovery and zero-compute remediation gate](../04-agent-registry-mcp-a2a/README.md)
+次へ: [Agent Registry によるディスカバリとゼロコンピュート修復ゲート](../04-agent-registry-mcp-a2a/README.md)

@@ -1,37 +1,16 @@
-# Optional lab E — Your own gRPC client (outline)
+# オプションラボ E — 独自の gRPC クライアント (アウトライン)
 
-> **Cluster impact:** Namespace-scoped. A client program that lists, creates, suspends and resumes your own actors.
+> **クラスタへの影響:** Namespace スコープ。自分自身の Actor の一覧取得、作成、サスペンド、レジュームを行うクライアントプログラムを作成します。
 
-**Goal:** write a Go program that drives ateapi directly: list, create, suspend, and resume actors, without
-going through `kubectl ate` or the gateway.
+**目標:** `kubectl ate` やゲートウェイを経由せず、ateapi を直接操作して Actor の一覧取得、作成、サスペンド、レジュームを行う Go プログラムを作成します。
 
-**You'll need:** the workshop's `app/internal/ateclient` package (`Dial`, `TLSConfig`, the file-token
-credential — confirmed present in this checkout) and `scripts/ate-api.sh` (which already wraps
-`scripts/lib.sh`'s `port_forward`, so sourcing it never hand-rolls a `kubectl port-forward`; it works from
-bash or zsh and leaves your shell's options alone).
+**必要なもの:** ワークショップの `app/internal/ateclient` パッケージ（`Dial`、`TLSConfig`、ファイルトークン認証情報 — このチェックアウトに含まれていることを確認済み）と、`scripts/ate-api.sh`（すでに `scripts/lib.sh` の `port_forward` をラップしているため、読み込むだけで `kubectl port-forward` を手動実行せずに済みます。bash でも zsh でも動作し、シェルのオプションを変更しません）。
 
-1. `source scripts/ate-api.sh` to get `ATE_API_ADDR`, `ATE_TOKEN_FILE`, and `ATE_CA_FILE` — the same
-   address/token/CA `kubectl-ate` itself uses (`api.ate-system.svc:443` via port-forward, a short-lived
-   token audienced to `api.ate-system.svc`, and the `servicedns.podcert.ate.dev/identity`
-   ClusterTrustBundle).
-2. Copy `app/cmd/egressctl/main.go` to `app/cmd/fleetctl/main.go` and keep its flag parsing and
-   `ateclient.Dial` call — `Dial` returns an `ateapipb.ControlClient`, which already has every RPC you need
-   (`ListActors`, `ResumeActor`, `SuspendActor`, …).
-3. Implement `list` (`ListActors` with paging — see `getActorsCmd` in substrate's
-   `cmd/kubectl-ate/internal/cmd/actor.go` for the paging loop shape), `wake NAME` (`ResumeActor`), and
-   `sleep-all` (`SuspendActor` on every actor whose `state` is `ACTOR_STATE_RUNNING`).
-   `ResumeActorResponse` has no status of its own: it wraps the actor (`GetActor().GetStatus()`) plus a
-   `GetResumed()` bool. And the gateway's idle-suspender (`IDLE_AFTER=3s`, Module 5) acts on *every* RUNNING
-   actor in the atespace, including the ones `fleetctl wake` resumed, so a `list` a few seconds after `wake`
-   shows SUSPENDED again. Run `sleep-all` right after a `wake`, or `make idle-off` first (and `make idle-on`
-   after).
-4. Add a fake-server test with `app/internal/testutil.FakeControl`, the way `internal/idle`'s tests do
-   (`StartFake` spins up an in-process fake ateapi over TLS). Note: at this checkout `FakeControl` implements
-   `ListActors` and `SuspendActor` (plus the EgressPolicy verbs) but not `ResumeActor` — you'll need to add a
-   small `ResumeActor` stub to it before `wake`'s test can run against the fake. A shape that works well: give
-   `main` a `run(args []string, out io.Writer) error`, and have the test call `run` with `-addr`/`-ca-file`
-   pointing at `StartFake`'s server, so the test goes through the same `ateclient.Dial` path as the real CLI.
-5. Stretch: `watch`, which polls `ListActors` on an interval and prints state transitions (diff the actor
-   list between polls).
+1. `source scripts/ate-api.sh` を実行して `ATE_API_ADDR`、`ATE_TOKEN_FILE`、`ATE_CA_FILE` を取得します。これらは `kubectl-ate` 自身が使用しているものと同じアドレス/トークン/CA です（ポートフォワード経由の `api.ate-system.svc:443`、`api.ate-system.svc` 向けの短命トークン、および `servicedns.podcert.ate.dev/identity` ClusterTrustBundle）。
+2. `app/cmd/egressctl/main.go` を `app/cmd/fleetctl/main.go` にコピーし、フラグ解析と `ateclient.Dial` の呼び出しをそのまま残します。`Dial` は `ateapipb.ControlClient` を返し、必要な RPC（`ListActors`、`ResumeActor`、`SuspendActor` など）がすべて揃っています。
+3. `list`（ページング付きの `ListActors` — ページングループの形については Substrate の `cmd/kubectl-ate/internal/cmd/actor.go` にある `getActorsCmd` を参照）、`wake NAME`（`ResumeActor`）、および `sleep-all`（`state` が `ACTOR_STATE_RUNNING` のすべての Actor に対する `SuspendActor`）を実装します。
+   `ResumeActorResponse` 自体には独自のステータスはなく、Actor（`GetActor().GetStatus()`）と `GetResumed()` ブール値をラップしています。また、ゲートウェイのアイドルサスペンダー（`IDLE_AFTER=3s`、モジュール 5）は、`fleetctl wake` がレジュームしたものを含め Atespace 内の*すべての* `RUNNING` 状態の Actor に対して作用するため、`wake` の数秒後に `list` を実行すると再び `SUSPENDED` と表示されます。`wake` の直後に `sleep-all` を実行するか、先に `make idle-off` を実行してください（終了後は `make idle-on` で戻します）。
+4. `internal/idle` のテストと同様に、`app/internal/testutil.FakeControl` を使ってフェイクサーバーテストを追加します（`StartFake` は TLS 上でインプロセスのフェイク ateapi を起動します）。注意: このチェックアウト時点では、`FakeControl` は `ListActors` と `SuspendActor`（および EgressPolicy 関連の動詞）を実装していますが、`ResumeActor` は未実装です。そのため、フェイクに対して `wake` のテストを実行する前に小さな `ResumeActor` スタブを追加する必要があります。扱いやすい構成としては、`main` に `run(args []string, out io.Writer) error` を持たせ、テストから `StartFake` のサーバーを指す `-addr`/`-ca-file` を渡して `run` を呼び出すようにすると、実際の CLI と同じ `ateclient.Dial` パスを通ってテストできます。
+5. 発展課題: `watch`（一定間隔で `ListActors` をポーリングし、状態遷移を出力する — ポーリング間で Actor リストの差分を取ります）。
 
-Status: outline — contributions welcome.
+ステータス: アウトライン — コントリビューションを歓迎します。

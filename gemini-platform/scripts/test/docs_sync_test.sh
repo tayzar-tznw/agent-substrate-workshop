@@ -14,14 +14,14 @@
 # limitations under the License.
 
 # Offline multi-target publishing, SVG hygiene, and doc synchronization contract tests
-# across modules/00..07/README.md, codelabs/en.md, qwiklabs/en.md, and instructor/*.md.
+# across modules/00..07/README.md, codelabs/ja.md, qwiklabs/ja.md, and instructor/*.md.
 # shellcheck disable=SC2329 # t_* test functions are invoked dynamically via check()
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 1
 export LC_ALL=C
 
-# Single base-URL constant for repository links in codelabs/en.md and qwiklabs/en.md.
+# Single base-URL constant for repository links in codelabs/ja.md and qwiklabs/ja.md.
 # When migrating Track 301 into GoogleCloudPlatform/agent-substrate-workshop/gemini-platform, update
 # REPO_BASE_URL to https://github.com/GoogleCloudPlatform/agent-substrate-workshop and
 # REPO_PATH_PREFIX to /301.
@@ -85,7 +85,7 @@ PY
 }
 
 t_codelabs_frontmatter_and_structure() {
-  python3 - "$ROOT/codelabs/en.md" <<'PY'
+  python3 - "$ROOT/codelabs/ja.md" <<'PY'
 import re, sys
 
 with open(sys.argv[1], encoding="utf-8") as fh:
@@ -93,7 +93,7 @@ with open(sys.argv[1], encoding="utf-8") as fh:
 lines = text.splitlines()
 
 if not lines or lines[0] != "---":
-    sys.stderr.write("  codelabs/en.md must start with --- YAML frontmatter\n")
+    sys.stderr.write("  codelabs/ja.md must start with --- YAML frontmatter\n")
     sys.exit(1)
 
 end_idx = None
@@ -102,10 +102,10 @@ for idx in range(1, min(len(lines), 30)):
         end_idx = idx
         break
 if end_idx is None:
-    sys.stderr.write("  codelabs/en.md missing closing --- frontmatter delimiter\n")
+    sys.stderr.write("  codelabs/ja.md missing closing --- frontmatter delimiter\n")
     sys.exit(1)
 if end_idx < 2 or lines[end_idx - 1].strip() != "":
-    sys.stderr.write("  codelabs/en.md must have a blank line before closing --- for claat metadata parsing\n")
+    sys.stderr.write("  codelabs/ja.md must have a blank line before closing --- for claat metadata parsing\n")
     sys.exit(1)
 
 fm = "\n".join(lines[1:end_idx])
@@ -120,7 +120,7 @@ required_fm = [
 ]
 for pat in required_fm:
     if not re.search(pat, fm, flags=re.MULTILINE):
-        sys.stderr.write(f"  codelabs/en.md frontmatter missing {pat}\n")
+        sys.stderr.write(f"  codelabs/ja.md frontmatter missing {pat}\n")
         sys.exit(1)
 
 for bad_tag in ("product:GeminiEnterpriseAgentPlatform", "language:Go,", "language:Go\n"):
@@ -143,7 +143,7 @@ for stale in (
     "Google Skills",
 ):
     if stale.lower() in text.lower():
-        sys.stderr.write(f"  stale staging/branding/platform reference {stale!r} in codelabs/en.md\n")
+        sys.stderr.write(f"  stale staging/branding/platform reference {stale!r} in codelabs/ja.md\n")
         sys.exit(1)
 
 in_fence = False
@@ -154,52 +154,52 @@ for i, line in enumerate(lines[end_idx + 1:], start=end_idx + 2):
         continue
     if in_fence:
         continue
-    if line.startswith("Next:"):
-        sys.stderr.write(f"  unexpected Next: line in codelabs/en.md:{i}\n")
+    if line.startswith("Next:") or line.startswith("次へ:"):
+        sys.stderr.write(f"  unexpected Next: line in codelabs/ja.md:{i}\n")
         sys.exit(1)
     if not re.match(r"^(\s*[-*]\s|\s*\d+\.\s|\||\s*>|#)", line):
         for m in re.finditer(r"\*\*([^*\n]+)\*\*", line):
             if "`" in m.group(1):
                 sys.stderr.write(
-                    f"  claat splits paragraphs on inline code nested inside **bold** at codelabs/en.md:{i}: {m.group(0)}\n"
+                    f"  claat splits paragraphs on inline code nested inside **bold** at codelabs/ja.md:{i}: {m.group(0)}\n"
                 )
                 sys.exit(1)
     if line.startswith("## "):
         step_headers.append(line)
         nxt = lines[i] if i < len(lines) else ""
         if not re.match(r"^Duration:\s*\d{2}:\d{2}$", nxt):
-            sys.stderr.write(f"  codelabs/en.md:{i} ({line}) not followed by Duration: MM:SS (got {nxt!r})\n")
+            sys.stderr.write(f"  codelabs/ja.md:{i} ({line}) not followed by Duration: MM:SS (got {nxt!r})\n")
             sys.exit(1)
 
 expected_steps = [
-    "## Introduction",
-    "## Setup",
-    "## Actor boundary and first triage turn",
-    "## Session ledger and consolidated memory",
-    "## Dynamic procedural skills with Skill Registry",
-    "## Agent Registry discovery and zero-compute remediation gate",
-    "## Zero-trust governance across the actor boundary",
-    "## Observability, GenAI traces, and online evals",
-    "## Wrap-up and production patterns",
-    "## Appendix: Optional content",
+    "## はじめに",
+    "## セットアップ",
+    "## Actor 境界と最初のトリアージターン",
+    "## セッション台帳（Session Ledger）と統合メモリ",
+    "## Skill Registry による動的なプロシージャルスキル",
+    "## Agent Registry によるディスカバリとゼロコンピュート修復ゲート",
+    "## Actor 境界を越えるゼロトラストガバナンス",
+    "## オブザーバビリティ、GenAI トレース、オンライン評価",
+    "## まとめと本番環境パターン",
+    "## 付録: オプションコンテンツ",
 ]
 if step_headers != expected_steps:
-    sys.stderr.write(f"  codelabs/en.md steps mismatch:\n    got:  {step_headers}\n    want: {expected_steps}\n")
+    sys.stderr.write(f"  codelabs/ja.md steps mismatch:\n    got:  {step_headers}\n    want: {expected_steps}\n")
     sys.exit(1)
 
 if "AGENT_TO_ANYWHERE" not in text or "ambient-swp-egress-overlay.yaml.tmpl" not in text:
-    sys.stderr.write("  codelabs/en.md Appendix missing Ambient Networking + Secure Web Proxy overlay\n")
+    sys.stderr.write("  codelabs/ja.md Appendix missing Ambient Networking + Secure Web Proxy overlay\n")
     sys.exit(1)
 
 h3_headers = [ln for ln in lines if ln.startswith("### ")]
-if not h3_headers or h3_headers[-1] != "### When you're done":
-    sys.stderr.write(f"  codelabs/en.md must end with '### When you're done' subsection (got {h3_headers[-1:]})\n")
+if not h3_headers or h3_headers[-1] != "### 完了後":
+    sys.stderr.write(f"  codelabs/ja.md must end with '### 完了後' subsection (got {h3_headers[-1:]})\n")
     sys.exit(1)
 PY
 }
 
 t_qwiklabs_conventions() {
-  python3 - "$ROOT/qwiklabs/en.md" <<'PY'
+  python3 - "$ROOT/qwiklabs/ja.md" <<'PY'
 import re, sys
 
 with open(sys.argv[1], encoding="utf-8") as fh:
@@ -207,7 +207,7 @@ with open(sys.argv[1], encoding="utf-8") as fh:
 lines = text.splitlines()
 
 if not lines or not lines[0].startswith("# "):
-    sys.stderr.write(f"  qwiklabs/en.md must start directly with '# Title' (got {lines[:1]})\n")
+    sys.stderr.write(f"  qwiklabs/ja.md must start directly with '# Title' (got {lines[:1]})\n")
     sys.exit(1)
 
 in_fence = False
@@ -219,31 +219,32 @@ for i, line in enumerate(lines, 1):
         continue
     if not in_fence:
         if re.match(r"^Duration:\s*", line):
-            sys.stderr.write(f"  forbidden Duration: line in qwiklabs/en.md:{i}\n")
+            sys.stderr.write(f"  forbidden Duration: line in qwiklabs/ja.md:{i}\n")
             sys.exit(1)
-        if line.startswith("Next:"):
-            sys.stderr.write(f"  forbidden Next: line in qwiklabs/en.md:{i}\n")
+        if line.startswith("Next:") or line.startswith("次へ:"):
+            sys.stderr.write(f"  forbidden Next: line in qwiklabs/ja.md:{i}\n")
             sys.exit(1)
         if line.startswith("## "):
             step_headers.append(line)
 
 expected_steps = [
-    "## Introduction",
-    "## Setup",
-    "## Actor boundary and first triage turn",
-    "## Session ledger and consolidated memory",
-    "## Dynamic procedural skills with Skill Registry",
-    "## Agent Registry discovery and zero-compute remediation gate",
-    "## Zero-trust governance across the actor boundary",
-    "## Observability, GenAI traces, and online evals",
-    "## Wrap-up and production patterns",
+    "## はじめに",
+    "## セットアップ",
+    "## Actor 境界と最初のトリアージターン",
+    "## セッション台帳（Session Ledger）と統合メモリ",
+    "## Skill Registry による動的なプロシージャルスキル",
+    "## Agent Registry によるディスカバリとゼロコンピュート修復ゲート",
+    "## Actor 境界を越えるゼロトラストガバナンス",
+    "## オブザーバビリティ、GenAI トレース、オンライン評価",
+    "## まとめと本番環境パターン",
 ]
 if step_headers != expected_steps:
-    sys.stderr.write(f"  qwiklabs/en.md steps mismatch:\n    got:  {step_headers}\n    want: {expected_steps}\n")
+    sys.stderr.write(f"  qwiklabs/ja.md steps mismatch:\n    got:  {step_headers}\n    want: {expected_steps}\n")
     sys.exit(1)
 
 forbidden_optional = [
     "Appendix: Optional content",
+    "付録: オプションコンテンツ",
     "ambient-swp-egress-overlay",
     "AGENT_TO_ANYWHERE",
     "Secure Web Proxy",
@@ -256,7 +257,7 @@ forbidden_optional = [
 ]
 for needle in forbidden_optional:
     if needle.lower() in text.lower():
-        sys.stderr.write(f"  forbidden optional/manual-cluster reference {needle!r} in qwiklabs/en.md\n")
+        sys.stderr.write(f"  forbidden optional/manual-cluster reference {needle!r} in qwiklabs/ja.md\n")
         sys.exit(1)
 
 required_ql = [
@@ -271,16 +272,16 @@ required_ql = [
 ]
 for needle in required_ql:
     if needle not in text:
-        sys.stderr.write(f"  missing required Qwiklabs binding {needle!r} in qwiklabs/en.md\n")
+        sys.stderr.write(f"  missing required Qwiklabs binding {needle!r} in qwiklabs/ja.md\n")
         sys.exit(1)
 
-if "### Clean up" in text or "make teardown" in text:
-    sys.stderr.write("  forbidden ### Clean up or make teardown in qwiklabs/en.md\n")
+if "### Clean up" in text or "### クリーンアップ" in text or "make teardown" in text:
+    sys.stderr.write("  forbidden ### クリーンアップ or make teardown in qwiklabs/ja.md\n")
     sys.exit(1)
 
 for prewarm_str in (".prewarm/gemini-platform-prewarm.tar.gz", "kubectl ate --help", "make verify MODULE=0", "make catch-up MODULE=1"):
     if prewarm_str not in text:
-        sys.stderr.write(f"  missing pre-warm contract string {prewarm_str!r} in qwiklabs/en.md\n")
+        sys.stderr.write(f"  missing pre-warm contract string {prewarm_str!r} in qwiklabs/ja.md\n")
         sys.exit(1)
 PY
 }
@@ -288,8 +289,8 @@ PY
 t_inline_backtick_safety() {
   local md_files=(
     "$ROOT/README.md"
-    "$ROOT/codelabs/en.md"
-    "$ROOT/qwiklabs/en.md"
+    "$ROOT/codelabs/ja.md"
+    "$ROOT/qwiklabs/ja.md"
     "$ROOT/instructor/runbook.md"
     "$ROOT/instructor/troubleshooting.md"
     "$ROOT"/modules/*/README.md
@@ -313,7 +314,7 @@ root, base_url, prefix = sys.argv[1], sys.argv[2].rstrip("/"), sys.argv[3].rstri
 blob_prefix = f"{base_url}/blob/main{prefix}/"
 tree_prefix = f"{base_url}/tree/main{prefix}/"
 
-for rel_doc, allow_step_anchors in (("codelabs/en.md", True), ("qwiklabs/en.md", False)):
+for rel_doc, allow_step_anchors in (("codelabs/ja.md", True), ("qwiklabs/ja.md", False)):
     doc_path = os.path.join(root, rel_doc)
     doc_dir = os.path.dirname(doc_path)
     with open(doc_path, encoding="utf-8") as fh:
@@ -411,28 +412,28 @@ def extract_code_blocks(text: str) -> list[str]:
             cur.append(line.strip())
     return blocks
 
-codelab_secs = parse_h2_sections(os.path.join(root, "codelabs/en.md"))
-qwiklabs_secs = parse_h2_sections(os.path.join(root, "qwiklabs/en.md"))
+codelab_secs = parse_h2_sections(os.path.join(root, "codelabs/ja.md"))
+qwiklabs_secs = parse_h2_sections(os.path.join(root, "qwiklabs/ja.md"))
 
 module_map = [
-    ("modules/01-actor-boundary/README.md", "Actor boundary and first triage turn"),
-    ("modules/02-sessions-and-memory/README.md", "Session ledger and consolidated memory"),
-    ("modules/03-skill-registry/README.md", "Dynamic procedural skills with Skill Registry"),
-    ("modules/04-agent-registry-mcp-a2a/README.md", "Agent Registry discovery and zero-compute remediation gate"),
-    ("modules/05-zero-trust-governance/README.md", "Zero-trust governance across the actor boundary"),
-    ("modules/06-observability-and-evals/README.md", "Observability, GenAI traces, and online evals"),
+    ("modules/01-actor-boundary/README.md", "Actor 境界と最初のトリアージターン"),
+    ("modules/02-sessions-and-memory/README.md", "セッション台帳（Session Ledger）と統合メモリ"),
+    ("modules/03-skill-registry/README.md", "Skill Registry による動的なプロシージャルスキル"),
+    ("modules/04-agent-registry-mcp-a2a/README.md", "Agent Registry によるディスカバリとゼロコンピュート修復ゲート"),
+    ("modules/05-zero-trust-governance/README.md", "Actor 境界を越えるゼロトラストガバナンス"),
+    ("modules/06-observability-and-evals/README.md", "オブザーバビリティ、GenAI トレース、オンライン評価"),
 ]
 
 for mod_rel, sec_title in module_map:
     if codelab_secs.get(sec_title) != qwiklabs_secs.get(sec_title):
-        sys.stderr.write(f"  codelabs/en.md and qwiklabs/en.md diverged in section {sec_title!r}\n")
+        sys.stderr.write(f"  codelabs/ja.md and qwiklabs/ja.md diverged in section {sec_title!r}\n")
         sys.exit(1)
     with open(os.path.join(root, mod_rel), encoding="utf-8") as fh:
         mod_text = fh.read()
     mod_blocks = extract_code_blocks(mod_text)
     cl_blocks = extract_code_blocks(codelab_secs[sec_title])
     if mod_blocks != cl_blocks:
-        sys.stderr.write(f"  code blocks in {mod_rel} out of sync with codelabs/en.md ({len(mod_blocks)} vs {len(cl_blocks)})\n")
+        sys.stderr.write(f"  code blocks in {mod_rel} out of sync with codelabs/ja.md ({len(mod_blocks)} vs {len(cl_blocks)})\n")
         sys.exit(1)
 PY
 }
@@ -468,8 +469,8 @@ t_svg_parity_and_license_hygiene() {
       echo "  invalid XML in $m" >&2
       bad=1
     fi
-    if ! grep -Fq "(img/$svg)" "$ROOT/codelabs/en.md" || ! grep -Fq "(img/$svg)" "$ROOT/qwiklabs/en.md"; then
-      echo "  $svg not referenced in codelabs/en.md or qwiklabs/en.md" >&2
+    if ! grep -Fq "(img/$svg)" "$ROOT/codelabs/ja.md" || ! grep -Fq "(img/$svg)" "$ROOT/qwiklabs/ja.md"; then
+      echo "  $svg not referenced in codelabs/ja.md or qwiklabs/ja.md" >&2
       bad=1
     fi
   done
@@ -501,8 +502,8 @@ t_instructor_and_oss_docs() {
     [[ -s "$ROOT/instructor/troubleshooting.md" ]] &&
     [[ -x "$ROOT/scripts/setup.sh" ]] &&
     [[ -x "$ROOT/scripts/create-cluster.sh" ]] &&
-    grep -Fq "make setup" "$ROOT/codelabs/en.md" &&
-    grep -Fq "make create-cluster" "$ROOT/codelabs/en.md" &&
+    grep -Fq "make setup" "$ROOT/codelabs/ja.md" &&
+    grep -Fq "make create-cluster" "$ROOT/codelabs/ja.md" &&
     grep -Fq "make setup" "$ROOT/modules/00-setup/README.md" &&
     grep -Fq "make create-cluster" "$ROOT/modules/00-setup/README.md" &&
     [[ -s "$ROOT/CONTRIBUTING.md" || -s "$ROOT/../CONTRIBUTING.md" ]] &&
@@ -519,11 +520,11 @@ t_instructor_and_oss_docs() {
     grep -Fq "docs_sync_test.sh" "$ROOT/AGENTS.md" &&
     grep -Fq "make teardown YES=1" "$ROOT/README.md" &&
     grep -Fq "make install-status" "$ROOT/README.md" &&
-    grep -Fq "five signal flows" "$ROOT/modules/01-actor-boundary/README.md" &&
-    python3 - "$ROOT/modules/07-wrap-up/README.md" "$ROOT/codelabs/en.md" "$ROOT/qwiklabs/en.md" <<'PY'
+    grep -Fq "5 つのシグナルフロー" "$ROOT/modules/01-actor-boundary/README.md" &&
+    python3 - "$ROOT/modules/07-wrap-up/README.md" "$ROOT/codelabs/ja.md" "$ROOT/qwiklabs/ja.md" <<'PY'
 import sys
 
-# modules/07-wrap-up/README.md and codelabs/en.md must keep Clean up after Checkpoint
+# modules/07-wrap-up/README.md and codelabs/ja.md must keep Clean up after Checkpoint
 for path in sys.argv[1:3]:
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
@@ -533,23 +534,23 @@ for path in sys.argv[1:3]:
         sys.stderr.write(f"  Module 07 Checkpoint must precede Clean up in {path}\n")
         sys.exit(1)
 
-# qwiklabs/en.md must have Checkpoint and omit Clean up
+# qwiklabs/ja.md must have Checkpoint and omit Clean up
 ql_path = sys.argv[3]
 with open(ql_path, encoding="utf-8") as fh:
     ql_text = fh.read()
 if "make verify MODULE=7" not in ql_text:
-    sys.stderr.write("  qwiklabs/en.md missing make verify MODULE=7\n")
+    sys.stderr.write("  qwiklabs/ja.md missing make verify MODULE=7\n")
     sys.exit(1)
-if "### Clean up" in ql_text or "make teardown YES=1" in ql_text:
-    sys.stderr.write("  qwiklabs/en.md must omit ### Clean up\n")
+if "### Clean up" in ql_text or "### クリーンアップ" in ql_text or "make teardown YES=1" in ql_text:
+    sys.stderr.write("  qwiklabs/ja.md must omit ### クリーンアップ\n")
     sys.exit(1)
 PY
 }
 
-check "codelabs/en.md frontmatter (AgentPlatform, GoLang), Duration headers, and Appendix" t_codelabs_frontmatter_and_structure
-check "qwiklabs/en.md omits frontmatter, Duration, and optional overlays and binds ql-variables" t_qwiklabs_conventions
+check "codelabs/ja.md frontmatter (AgentPlatform, GoLang), Duration headers, and Appendix" t_codelabs_frontmatter_and_structure
+check "qwiklabs/ja.md omits frontmatter, Duration, and optional overlays and binds ql-variables" t_qwiklabs_conventions
 check "zero claat-unsafe <...> inline backtick spans across modular, codelab, and qwiklabs docs" t_inline_backtick_safety
-check "codelabs/en.md and qwiklabs/en.md rewrite all relative repo links to valid GitHub URLs" t_links_rewritten_and_resolvable
+check "codelabs/ja.md and qwiklabs/ja.md rewrite all relative repo links to valid GitHub URLs" t_links_rewritten_and_resolvable
 check "Modules 01-06 content and code blocks stay synchronized across modules/, codelabs/, and qwiklabs/" t_core_modules_synchronized
 check "SVG diagrams have Apache 2.0 headers, zero @font-face blocks, and 3-way byte parity" t_svg_parity_and_license_hygiene
 check "instructor runbook, troubleshooting, CONTRIBUTING.md, README VRP, and AGENTS.md sync docs present" t_instructor_and_oss_docs

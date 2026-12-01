@@ -1,18 +1,18 @@
-# Domain Docs
+# ドメインドキュメント
 
-How the engineering skills should consume this repo's domain documentation when exploring the codebase.
+エンジニアリングスキルがコードベースを探索する際に、このリポジトリのドメインドキュメントをどのように参照すべきかを定義します。
 
-## Before exploring, read these
+## 探索前にこれらを読む
 
-- **`GLOSSARY.md`** at the repo root, or
-- **`GLOSSARY-MAP.md`** at the repo root if it exists: it points at one `GLOSSARY.md` per context. Read each one relevant to the topic.
-- **`docs/adr/`**: read ADRs that touch the area you're about to work in. In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
+- リポジトリルートの **`GLOSSARY.md`**、または
+- リポジトリルートに **`GLOSSARY-MAP.md`** が存在する場合はそれを確認する（コンテキストごとに 1 つの `GLOSSARY.md` を指しています）。トピックに関連するものをそれぞれ読んでください。
+- **`docs/adr/`**: 作業しようとしている領域に関わる ADR を読んでください。マルチコンテキストのリポジトリでは、コンテキスト単位の決定事項について `src/CONTEXT/docs/adr/` も確認してください。
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
+これらのファイルが存在しない場合は、**静かに続行してください**。ファイルが存在しないことを指摘したり、事前に作成するよう提案したりしないでください。`/domain-modeling` スキル（`/grill-with-docs` および `/improve-codebase-architecture` 経由で呼び出されます）は、用語や決定事項が実際に確定したタイミングで遅延作成します。
 
-## File structure
+## ファイル構造
 
-Single-context repo:
+シングルコンテキストのリポジトリ:
 
 ```
 /
@@ -23,14 +23,14 @@ Single-context repo:
 └── app/
 ```
 
-## Use the glossary's vocabulary
+## 用語集の語彙を使用する
 
-When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `GLOSSARY.md`. Don't drift to synonyms the glossary explicitly avoids.
+出力でドメインコンセプト（Issue のタイトル、リファクタリング案、仮説、テスト名など）に言及する際は、`GLOSSARY.md` で定義された用語を使用してください。用語集が明示的に避けるよう指定している類義語に流れないでください。
 
-If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
+必要なコンセプトがまだ用語集に載っていない場合、それはシグナルです。プロジェクトで使われていない言葉を新たに作り出している（再考が必要）か、実際のギャップが存在する（`/domain-modeling` 用にメモを残す）かのどちらかです。
 
-## Flag ADR conflicts
+## ADR との競合をフラグ付けする
 
-If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
+出力が既存の ADR と矛盾する場合は、暗黙に上書きするのではなく、明示的に表面化させてください。
 
-> _Contradicts ADR-0001 (...), but worth reopening because…_
+> _ADR-0001（...）と矛盾しますが、次の理由から再検討する価値があります…_

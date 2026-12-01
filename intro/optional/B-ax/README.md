@@ -1,14 +1,14 @@
-# Optional lab B — Declarative tasks and workspaces with `google/ax` (30–45 min)
+# オプションラボ B — `google/ax` による宣言的タスクとワークスペース (30〜45 分)
 
-> **Cluster impact:** Namespace-scoped. Adds the `ax-system` namespace, `ax-workshop` atespace, and an `ax-workers` WorkerPool next to the workshop; nothing in `workshop` changes.
+> **クラスタへの影響:** Namespace スコープ。ワークショップの隣に `ax-system` namespace、`ax-workshop` Atespace、および `ax-workers` WorkerPool を追加します。`workshop` 内のリソースは一切変更されません。
 
-[AX (`google/ax`, Agent eXecutor)](https://github.com/google/ax) is a declarative orchestrator (`ax.io/v1alpha1`) built on top of Agent Substrate. Where [lab A (`agent-substrate/env`)](../A-env/README.md) gave you an imperative sandboxed shell, AX gives you `kubectl`-style manifests for the three things every agent deployment repeats:
+[AX (`google/ax`, Agent eXecutor)](https://github.com/google/ax) は、Agent Substrate の上に構築された宣言的オーケストレーター（`ax.io/v1alpha1`）です。[ラボ A (`agent-substrate/env`)](../A-env/README.md) が命令型のサンドボックス化シェルを提供したのに対し、AX はあらゆるエージェントデプロイメントで繰り返し必要になる次の 3 つを `kubectl` スタイルのマニフェストとして提供します:
 
-- **`Workspace`**: pre-wires Git repositories, seed files (like `AGENTS.md`), MCP servers, and skills so the sandbox starts with its environment already in place.
-- **`Task`**: binds one or more `Workspace`s, a container image, a command, and environment variables, and reconciles them into a Substrate `ActorTemplate` and `Actor`.
-- **`Model`**: stores LLM provider configuration and Kubernetes Secret references in one place instead of in every task's environment.
+- **`Workspace`**: Git リポジトリ、シードファイル（`AGENTS.md` など）、MCP サーバー、スキルをあらかじめ組み込み、サンドボックスが最初から環境を整えた状態で起動できるようにします。
+- **`Task`**: 1 つ以上の `Workspace`、コンテナイメージ、コマンド、環境変数をバインドし、Substrate の `ActorTemplate` および `Actor` へとリコンサイルします。
+- **`Model`**: 各タスクの環境変数に分散させる代わりに、LLM プロバイダ設定と Kubernetes Secret 参照を 1 か所にまとめて管理します。
 
-Under the hood, AX compiles those manifests into the exact Substrate primitives you built by hand in Modules 2–5 — and embeds `agent-substrate/env`'s guest gRPC server inside its task runner (`ax-task-runner`) to power `ax ssh`.
+内部では、AX はこれらのマニフェストをモジュール 2〜5 で手作業により構築したのとまったく同じ Substrate プリミティブにコンパイルし、`ax ssh` を提供するために `agent-substrate/env` のゲスト gRPC サーバーをタスクランナー（`ax-task-runner`）に組み込んでいます。
 
 ```mermaid
 flowchart LR
@@ -19,23 +19,23 @@ flowchart LR
   RTR --> W["ax-workers pod<br/>▶ ax-task-runner (PID 1)<br/>+ /workspace durableDir"]
 ```
 
-## Which AX commit, and why
+## どの AX コミットを使うか、およびその理由
 
-Our `SUBSTRATE_REF` is `v1.0.0` (pinned in `app/go.mod` as `go.ate.dev/substrate v1.0.0`).
+このワークショップの `SUBSTRATE_REF` は `v1.0.0` です（`app/go.mod` に `go.ate.dev/substrate v1.0.0` として固定）。
 
-Upstream `google/ax` pins an older Substrate commit (`v0.0.0-20260918201817-944abe3278b8` in `go.mod`). This lab pins AX at:
+アップストリームの `google/ax` は古い Substrate コミット（`go.mod` 内で `v0.0.0-20260918201817-944abe3278b8`）を固定しています。このラボでは AX を次のコミットに固定します:
 
 ```
 AX_REF=ac2332829f22360ff97b0ba34d94dd0dd782f17e   # google/ax main, 2026-10-12
 ```
 
-Step 1 runs [`optional/B-ax/patch-ax-v040.py`](patch-ax-v040.py) to bring it up to `v1.0.0` before building:
+ステップ 1 ではビルド前に [`optional/B-ax/patch-ax-v040.py`](patch-ax-v040.py) を実行して `v1.0.0` に対応させます:
 
-1. **Substrate `v1.0.0` proto and module path changes**: `github.com/agent-substrate/substrate/pkg/proto/ateapipb` → `go.ate.dev/substrate/api/ateapi/v1` (`v1.0.0`), `ContainerReadyz` → `WakeupProbe` + `HttpGetAction` (pointed at `/healthz` so the actor transitions to `RUNNING` as soon as the runner's HTTP server starts, while `TaskReconciler` polls `/readyz?check=workspace`), `SnapshotsConfig` (with `OnPause`/`OnResume`) → `SnapshotConfig` (`PreferredFidelity: SNAPSHOT_FIDELITY_VOLUMES`, omitting `StorageLocation` so the cluster's `--snapshot-location` is used), `SandboxConfig` removed from `ActorTemplate` (the `WorkerPool` determines the sandbox class), `ResourceRequirements.Limits` (`CpuMillicores: 1000`, `MemoryBytes: 536870912`), `WorkerPodIp` → `WorkerPodIps`, `DeleteActorRequest.AnyState` removed, `GetAtespace` checked before `CreateAtespace` (so an `editor` on a pre-created atespace does not need `can_create_atespace` on `global:root`), and a retry in `EnsureActor` while the template's golden snapshot finishes (`FailedPrecondition`).
-2. **`ko`-built runner path**: AX's `.ko.yaml` already configures `cmd/ax-task-runner` to use `alpine/git:latest` (Alpine + `git`, `sh`, `wget`), which lets `ko build` produce a `@sha256:` digest-pinned runner image without Docker. The patch switches `DefaultGuestCommand` in `internal/substrate/client.go` from `/usr/local/bin/ax-task-runner` to `/ko-app/ax-task-runner` where `ko` places the binary.
-3. **`WorkerSelector`, `VOLUMES`-fidelity marker path, and namespace-scoped RBAC**: adds `workerSelector: {workload: ax-worker}` so AX tasks run on their own `ax-workers` pool instead of the workshop's `agents` pool, moves AX's maiden-run marker directory (`DefaultAXDir` in `internal/workspace/setup.go`) from `/ax` to `/workspace/.ax` so it lives inside the `/workspace` `durableDir` and survives a `SNAPSHOT_FIDELITY_VOLUMES` suspend/resume ([Module 3 Part B](../../modules/03-suspend-resume/README.md#part-b-disk-only-suspend-template-agent-v2)), labels `Namespace/ax-system` with `ate.dev/api-access: "true"`, and removes the cluster-wide Secret `ClusterRole` and `ClusterRoleBinding` from `deploy/ax-server.yaml` so the deployment stays strictly namespace-scoped to `ax-system`.
+1. **Substrate `v1.0.0` の proto およびモジュールパスの変更**: `github.com/agent-substrate/substrate/pkg/proto/ateapipb` → `go.ate.dev/substrate/api/ateapi/v1`（`v1.0.0`）、`ContainerReadyz` → `WakeupProbe` + `HttpGetAction`（ランナーの HTTP サーバーが起動した直後に Actor が `RUNNING` へ遷移するよう `/healthz` を指定し、その間 `TaskReconciler` が `/readyz?check=workspace` をポーリング）、`SnapshotsConfig`（`OnPause`/`OnResume` 付き）→ `SnapshotConfig`（`PreferredFidelity: SNAPSHOT_FIDELITY_VOLUMES`、クラスタの `--snapshot-location` を使うため `StorageLocation` を省略）、`ActorTemplate` から `SandboxConfig` を削除（サンドボックスクラスは `WorkerPool` が決定）、`ResourceRequirements.Limits`（`CpuMillicores: 1000`, `MemoryBytes: 536870912`）、`WorkerPodIp` → `WorkerPodIps`、`DeleteActorRequest.AnyState` の削除、`CreateAtespace` の前に `GetAtespace` を確認（事前作成された Atespace 上の `editor` が `global:root` に対する `can_create_atespace` を必要としないようにするため）、およびテンプレートのゴールデンスナップショット完了待ちの間 `EnsureActor` でリトライ（`FailedPrecondition`）。
+2. **`ko` でビルドしたランナーパス**: AX の `.ko.yaml` はすでに `cmd/ax-task-runner` に `alpine/git:latest`（Alpine + `git`、`sh`、`wget`）を使うよう設定されており、`ko build` によって Docker なしで `@sha256:` ダイジェスト固定のランナーイメージを生成できます。パッチは `internal/substrate/client.go` の `DefaultGuestCommand` を `/usr/local/bin/ax-task-runner` から `ko` がバイナリを配置する `/ko-app/ax-task-runner` に切り替えます。
+3. **`WorkerSelector`、`VOLUMES` フィデリティ用マーカーパス、および namespace スコープ RBAC**: AX タスクがワークショップの `agents` プールではなく専用の `ax-workers` プール上で実行されるよう `workerSelector: {workload: ax-worker}` を追加し、AX の初回実行マーカーディレクトリ（`internal/workspace/setup.go` の `DefaultAXDir`）を `/ax` から `/workspace/.ax` へ移動して `/workspace` の `durableDir` 内に配置し `SNAPSHOT_FIDELITY_VOLUMES` でのサスペンド/レジューム後も残るようにし（[モジュール 3 パート B](../../modules/03-suspend-resume/README.md#part-b-disk-only-suspend-template-agent-v2)）、`Namespace/ax-system` に `ate.dev/api-access: "true"` ラベルを付与し、デプロイメントが厳密に `ax-system` namespace スコープ内に収まるよう `deploy/ax-server.yaml` からクラスタワイドの Secret 用 `ClusterRole` と `ClusterRoleBinding` を削除します。
 
-## 1. Build and deploy AX (you build every image)
+## 1. AX をビルドしてデプロイする（すべてのイメージを自分でビルド）
 
 ```bash
 source scripts/env.sh   # workshop.env into this shell (bash or zsh): KO_DOCKER_REPO, BUCKET_NAME, REPO_ROOT, …
@@ -72,11 +72,11 @@ kubectl -n ax-system get pods -l workload=ax-worker     # 2 worker pods Running
 kubectl ate get workers -n ax-system                    # 2 Ready workers registered with ateapi
 ```
 
-Look at `.workshop/ax/deploy/ax-server.yaml`: `ax-server` mounts the same `serviceAccountToken` (audienced to `api.ate-system.svc`) and `servicedns.podcert.ate.dev/identity` `ClusterTrustBundle` projected volumes you saw on the workshop gateway — so it can call `ateapi` over TLS and route readiness checks through `atenet-router`.
+`.workshop/ax/deploy/ax-server.yaml` を見てみましょう。`ax-server` は、ワークショップのゲートウェイで見たものと同じ `serviceAccountToken`（audience は `api.ate-system.svc`）と `servicedns.podcert.ate.dev/identity` の `ClusterTrustBundle` 射影ボリュームをマウントしています。これにより、TLS 経由で `ateapi` を呼び出し、`atenet-router` 経由でレディネスチェックをルーティングできるようになります。
 
-## 2. Declare a Workspace and a Task
+## 2. Workspace と Task を宣言する
 
-Read [`optional/B-ax/task.yaml.tmpl`](task.yaml.tmpl): it declares a `Workspace` (`demo-workspace`) that seeds `AGENTS.md` and `hello.sh`, and a `Task` (`demo-task`) that mounts it at `/workspace`, runs `/bin/sh hello.sh`, and sets `debug: true` so `ax ssh` works.
+[`optional/B-ax/task.yaml.tmpl`](task.yaml.tmpl) を確認してください。ここには `AGENTS.md` と `hello.sh` をシードする `Workspace`（`demo-workspace`）と、それを `/workspace` にマウントして `/bin/sh hello.sh` を実行し、`ax ssh` が機能するように `debug: true` を設定する `Task`（`demo-task`）が宣言されています。
 
 ```bash
 scripts/render.sh optional/B-ax/task.yaml.tmpl | ax apply -f -
@@ -84,13 +84,13 @@ ax get workspaces -a ax-workshop
 ax get tasks -a ax-workshop                # PHASE is Suspended: AX creates tasks asleep by default
 ```
 
-Why did `ax apply` create `demo-task` in `Suspended` phase? Behind that one command, `ax-server` created the `ax-workshop` atespace, generated a dedicated `ActorTemplate` for `demo-task` (whose golden snapshot runs in the background on `ax-workers` and writes to `gs://$BUCKET_NAME/ax/`), and created the `demo-task` actor in `SUSPENDED` state.
+`ax apply` を実行したとき、なぜ `demo-task` は `Suspended` フェーズで作成されたのでしょうか? この 1 つのコマンドの裏側で、`ax-server` は `ax-workshop` Atespace を作成し、`demo-task` 専用の `ActorTemplate` を生成し（そのゴールデンスナップショットはバックグラウンドで `ax-workers` 上で実行され、`gs://$BUCKET_NAME/ax/` に書き込まれます）、`demo-task` Actor を `SUSPENDED` 状態で作成しました。
 
-Note too that you didn't start a port-forward before running `ax`: the CLI inspects your active Kubernetes context (`ax ctx`), opens a background port-forward to `ax-server` (`ax tunnel list`), and reuses it across commands.
+また、`ax` を実行する前にポートフォワードを開始していない点にも注目してください。CLI は現在のアクティブな Kubernetes コンテキスト（`ax ctx`）を調べ、`ax-server` へのバックグラウンドポートフォワード（`ax tunnel list`）を自動的に開いてコマンド間で再利用します。
 
-## 3. Peel back the curtain with `kubectl ate`
+## 3. `kubectl ate` で舞台裏を覗く
 
-Before resuming the task, inspect the Substrate records `ax-server` created for it:
+タスクをレジュームする前に、`ax-server` がそのために作成した Substrate レコードを確認しましょう:
 
 ```bash
 kubectl ate get atespaces                                     # ax-workshop is listed next to workshop
@@ -100,15 +100,15 @@ TMPL=$(kubectl ate get actor-templates -a ax-workshop -o json | jq -r '.actorTem
 kubectl ate get actor-template "$TMPL" -a ax-workshop -o yaml
 ```
 
-Compare that generated `ActorTemplate` with the ones you wrote by hand in Modules 2–4:
+生成された `ActorTemplate` を、モジュール 2〜4 で手書きしたものと比較してみてください:
 
-- **Name (`demo-task-tmpl-HASH`)**: `TaskReconciler` (`internal/controller/reconciler.go`) hashes the image and environment variables into the template name. Because both AX `Task`s and Substrate `ActorTemplate`s are immutable ([Module 3](../../modules/03-suspend-resume/README.md#templates-are-immutable)), changing a task's spec requires either a new task name or deleting and recreating the task (`ax delete task …` then `ax apply -f …`, which discards the previous actor state and generates a fresh template digest).
-- **Entrypoint (`/ko-app/ax-task-runner`)**: AX never sets your `spec.command` as the container entrypoint. Instead, it injects the task and workspace YAML into `AX_TASK_YAML` and `AX_WORKSPACES_YAML` env vars and boots `ax-task-runner` as PID 1 on port 80 (`wakeupProbe: /healthz`, with `/readyz` reporting `200 OK` once `SetupWorkspace` finishes).
-- **Storage (`preferredFidelity: SNAPSHOT_FIDELITY_VOLUMES`, `durableDir: /workspace`)**: AX uses the disk-only snapshot fidelity from Module 3 Part B. Only `/workspace` is saved to GCS on suspend; on resume, `ax-task-runner` cold-boots, sees `/workspace/.ax/initialized-workspace`, skips workspace setup, and starts your command against the restored files.
+- **名前 (`demo-task-tmpl-HASH`)**: `TaskReconciler`（`internal/controller/reconciler.go`）は、イメージと環境変数をハッシュ化してテンプレート名に組み込みます。AX の `Task` と Substrate の `ActorTemplate` はどちらもイミュータブルであるため（[モジュール 3](../../modules/03-suspend-resume/README.md#templates-are-immutable)）、タスクの仕様を変更するには新しいタスク名を使うか、タスクを削除して再作成する必要があります（`ax delete task …` のあと `ax apply -f …` を実行すると、以前の Actor 状態が破棄され、新しいテンプレートダイジェストが生成されます）。
+- **エントリポイント (`/ko-app/ax-task-runner`)**: AX はユーザーの `spec.command` をコンテナのエントリポイントとして直接設定することはしません。代わりに、タスクとワークスペースの YAML を `AX_TASK_YAML` と `AX_WORKSPACES_YAML` 環境変数に注入し、ポート 80 で PID 1 として `ax-task-runner` を起動します（`wakeupProbe: /healthz`、`SetupWorkspace` が完了すると `/readyz` が `200 OK` を返します）。
+- **ストレージ (`preferredFidelity: SNAPSHOT_FIDELITY_VOLUMES`, `durableDir: /workspace`)**: AX はモジュール 3 パート B で学んだディスク専用のスナップショットフィデリティを使用します。サスペンド時には `/workspace` のみが GCS に保存され、レジューム時には `ax-task-runner` がコールドブートし、`/workspace/.ax/initialized-workspace` を検出してワークスペースのセットアップをスキップし、復元されたファイルに対してコマンドを開始します。
 
-## 4. Resume, inspect over `ax ssh`, and suspend
+## 4. レジューム、`ax ssh` での確認、およびサスペンド
 
-Wake the task and inspect its conditions:
+タスクを起こして状態を確認しましょう:
 
 ```bash
 ax resume task demo-task -a ax-workshop
@@ -116,21 +116,21 @@ ax get tasks -a ax-workshop                # PHASE: Running, with WORKER-IP assi
 ax describe task demo-task -a ax-workshop  # Conditions: WorkspaceReady=True, Ready=True
 ```
 
-When `spec.debug: true` is set on a task, `ax-task-runner` multiplexes [`agent-substrate/env`](../A-env/README.md)'s guest gRPC services (`Process` and `FileSystem`) onto port 80 using `h2c` (`internal/metadata/server.go`). `ax ssh` connects to those services through `atenet-router` by setting the `ate-target-actor: ax-workshop/demo-task` gRPC metadata header:
+タスクに `spec.debug: true` が設定されている場合、`ax-task-runner` は `h2c` を使用して [`agent-substrate/env`](../A-env/README.md) のゲスト gRPC サービス（`Process` と `FileSystem`）をポート 80 に多重化します（`internal/metadata/server.go`）。`ax ssh` は `ate-target-actor: ax-workshop/demo-task` gRPC メタデータヘッダーを設定し、`atenet-router` 経由でそれらのサービスに接続します:
 
 ```bash
 ax ssh demo-task -a ax-workshop -- ls -la /workspace /workspace/.ax
 ax ssh demo-task -a ax-workshop -- cat /workspace/AGENTS.md /workspace/run.log
 ```
 
-`ax-task-runner` also runs an in-sandbox HTTP metadata server on `$AX_METADATA_URL` (`http://127.0.0.1:80`) so an agent can introspect its own `Task` and `Workspace` specs without an SDK:
+`ax-task-runner` はさらに `$AX_METADATA_URL`（`http://127.0.0.1:80`）上でサンドボックス内 HTTP メタデータサーバーも実行しており、エージェントが SDK なしで自身の `Task` や `Workspace` の仕様をイントロスペクションできるようになっています:
 
 ```bash
 ax ssh demo-task -a ax-workshop -- sh -c 'wget -qO- "$AX_METADATA_URL/metadata/v1alpha1/ax/task"'
 ax ssh demo-task -a ax-workshop -- sh -c 'wget -qO- "$AX_METADATA_URL/metadata/v1alpha1/ax/workspaces"'
 ```
 
-Now write a file to `/workspace`, suspend the task, verify that its worker is freed, and resume it:
+次に `/workspace` にファイルを書き込み、タスクをサスペンドしてワーカーが解放されることを確認し、再度レジュームしてみましょう:
 
 ```bash
 ax ssh demo-task -a ax-workshop -- sh -c 'echo "saved before sleep" > /workspace/note.txt'
@@ -142,15 +142,15 @@ ax resume task demo-task -a ax-workshop
 ax ssh demo-task -a ax-workshop -- cat /workspace/note.txt /workspace/run.log
 ```
 
-Notice two things in the output:
-1. `/workspace/note.txt` is intact (`saved before sleep`).
-2. `/workspace/run.log` now has **two** `booted task` lines — because AX uses `SNAPSHOT_FIDELITY_VOLUMES`, resuming cold-boots `ax-task-runner` and re-runs `spec.command` against the restored `/workspace` directory, while `/workspace/.ax/initialized-workspace` prevented `SetupWorkspace` from overwriting `AGENTS.md`.
+出力にある 2 つの点に注目してください:
+1. `/workspace/note.txt` がそのまま残っています（`saved before sleep`）。
+2. `/workspace/run.log` に `booted task` 行が **2 行**あります — AX は `SNAPSHOT_FIDELITY_VOLUMES` を使用しているため、レジューム時には `ax-task-runner` がコールドブートし、復元された `/workspace` ディレクトリに対して `spec.command` を再実行します。一方で `/workspace/.ax/initialized-workspace` があることで、`SetupWorkspace` が `AGENTS.md` を上書きするのを防いでいます。
 
-## 5. Clone a Git repository and lock down egress
+## 5. Git リポジトリのクローンと egress のロックダウン
 
-A `Workspace` can also clone Git repositories (`spec.git`) before the task reports `WorkspaceReady`. Because an actor has **deny-by-default egress** ([Module 4](../../modules/04-make-it-an-agent/README.md)) and AX does not yet attach an `EgressPolicy` automatically, a task that clones from GitHub needs an `EgressPolicy` before its first resume.
+`Workspace` は、タスクが `WorkspaceReady` を報告する前に Git リポジトリをクローンすることもできます（`spec.git`）。Actor は**デフォルトで egress がすべて拒否**されており（[モジュール 4](../../modules/04-make-it-an-agent/README.md)）、AX はまだ `EgressPolicy` を自動アタッチしないため、GitHub からクローンするタスクには最初のレジューム前に `EgressPolicy` を適用する必要があります。
 
-Because `ax apply` creates tasks in `Suspended` phase, you can apply the task, attach [`optional/B-ax/egress-github.yaml`](egress-github.yaml) to its actor while it is still asleep, and then resume it:
+`ax apply` はタスクを `Suspended` フェーズで作成するため、タスクを適用し、まだスリープしている間に [`optional/B-ax/egress-github.yaml`](egress-github.yaml) をその Actor にアタッチしてからレジュームできます:
 
 ```bash
 ax suspend task demo-task -a ax-workshop
@@ -162,7 +162,7 @@ ax describe task repo-task -a ax-workshop
 ax ssh repo-task -a ax-workshop -- ls -la /workspace/env
 ```
 
-Check why `git` needed no extra CA flags here (unlike `wget --no-check-certificate` in [lab A step 5](../A-env/README.md#5-lock-down-egress-env-sets-no-policy)): `egress-github.yaml` uses a `tlsPassthrough` rule on port 443 rather than an `https` MITM rule, so `atenet-egress` inspects only the TLS SNI hostname (`github.com`) and forwards the encrypted connection untouched. Verify that `github.com` is allowed and everything else is denied:
+ここで `git` に追加の CA フラグが不要だった理由を確認しましょう（[ラボ A ステップ 5](../A-env/README.md#5-lock-down-egress-env-sets-no-policy) の `wget --no-check-certificate` との違い）: `egress-github.yaml` は `https` の MITM ルールではなく、ポート 443 上の `tlsPassthrough` ルールを使用しているため、`atenet-egress` は TLS の SNI ホスト名（`github.com`）のみを検査し、暗号化された接続をそのまま転送します。`github.com` が許可され、それ以外のすべてが拒否されることを確認しましょう:
 
 ```bash
 ax ssh repo-task -a ax-workshop -- sh -c '
@@ -171,21 +171,21 @@ ax ssh repo-task -a ax-workshop -- sh -c '
 '
 ```
 
-## 6. Find it on the dashboard
+## 6. ダッシュボードで確認する
 
-Use the same signals from [Module 6](../../modules/06-observe/README.md), filtered to the `ax-workers` pool and `ax-workshop` atespace (replace `ate-cluster` if your `CLUSTER_NAME` in `workshop.env` differs):
+[モジュール 6](../../modules/06-observe/README.md) と同じシグナルを、`ax-workers` プールと `ax-workshop` Atespace でフィルタリングして使用します（`workshop.env` の `CLUSTER_NAME` が異なる場合は `ate-cluster` を置き換えてください）:
 
 ```bash
 make prometheus-ui   # http://localhost:9090
 ```
 
-| Question | PromQL |
+| 確認項目 | PromQL |
 |---|---|
-| Worker state on AX's pool | `max by ("ate.worker.state") ({"ate.workerpool.workers", "ate.workerpool.name"="ax-workers", cluster="ate-cluster"})` |
-| Desired vs ready workers on `ax-workers` | `{"ate.workerpool.desired_workers", "ate.workerpool.name"="ax-workers", cluster="ate-cluster"}` vs `{"ate.workerpool.ready_workers", "ate.workerpool.name"="ax-workers", cluster="ate-cluster"}` |
-| Suspend/resume latency across templates | `histogram_quantile(0.95, sum by (le, "ate.actor.operation.name") (rate({"ate.actor.lifecycle.operation.duration_bucket", cluster="ate-cluster"}[5m])))` |
+| AX のプール上のワーカー状態 | `max by ("ate.worker.state") ({"ate.workerpool.workers", "ate.workerpool.name"="ax-workers", cluster="ate-cluster"})` |
+| `ax-workers` 上の desired ワーカー数と ready ワーカー数 | `{"ate.workerpool.desired_workers", "ate.workerpool.name"="ax-workers", cluster="ate-cluster"}` vs `{"ate.workerpool.ready_workers", "ate.workerpool.name"="ax-workers", cluster="ate-cluster"}` |
+| テンプレート全体のサスペンド/レジューム遅延 | `histogram_quantile(0.95, sum by (le, "ate.actor.operation.name") (rate({"ate.actor.lifecycle.operation.duration_bucket", cluster="ate-cluster"}[5m])))` |
 
-And in Cloud Console → Logging → Logs Explorer:
+Cloud Console → Logging → Logs Explorer では次を実行します:
 
 ```
 resource.type="k8s_container"
@@ -195,16 +195,16 @@ resource.labels.namespace_name="ate-system"
 jsonPayload."ate.atespace"="ax-workshop"
 ```
 
-## Read the code
+## コードを読む
 
-In `.workshop/ax`:
+`.workshop/ax` 内で次を確認してください:
 
-- `internal/controller/reconciler.go`: how `TaskReconciler.Reconcile` turns a `Task` + `Workspace`s into an `Atespace`, a digest-named `ActorTemplate` (`TASK-tmpl-HASH`), and an `Actor`, then polls `/readyz?check=workspace` to set the `WorkspaceReady` and `Ready` conditions.
-- `internal/substrate/client.go`: `BuildActorTemplate` — compare the protobuf `ActorTemplate` it constructs with the YAML templates you wrote in Modules 2–4.
-- `internal/metadata/server.go`: how `ax-task-runner` serves `/healthz`, `/readyz`, `/metadata/v1alpha1/ax/{task,workspaces}`, and (when `spec.debug: true`) `github.com/agent-substrate/env/guest` on port 80 over `h2c`.
-- `internal/workspace/setup.go`: `SetupWorkspace` — how files, shallow/full Git clones, skills directories, and the maiden-run marker file (`MarkerName`) are initialized inside `/workspace`.
+- `internal/controller/reconciler.go`: `TaskReconciler.Reconcile` がどのように `Task` + `Workspace` を `Atespace`、ダイジェスト名付き `ActorTemplate`（`TASK-tmpl-HASH`）、`Actor` へと変換し、`/readyz?check=workspace` をポーリングして `WorkspaceReady` および `Ready` コンディションを設定するかを確認できます。
+- `internal/substrate/client.go`: `BuildActorTemplate` — この関数が構築する protobuf `ActorTemplate` と、モジュール 2〜4 で手書きした YAML テンプレートを比較してみてください。
+- `internal/metadata/server.go`: `ax-task-runner` がどのように `/healthz`、`/readyz`、`/metadata/v1alpha1/ax/{task,workspaces}`、および（`spec.debug: true` の場合）`github.com/agent-substrate/env/guest` をポート 80 上で `h2c` 経由で提供するかを確認できます。
+- `internal/workspace/setup.go`: `SetupWorkspace` — `/workspace` 内でファイル、shallow/full の Git クローン、skills ディレクトリ、および初回実行マーカーファイル（`MarkerName`）がどのように初期化されるかを確認できます。
 
-## Clean up
+## クリーンアップ
 
 ```bash
 ax delete task demo-task -a ax-workshop
@@ -216,6 +216,6 @@ kubectl ate delete atespace ax-workshop
 kubectl delete namespace ax-system --ignore-not-found
 ```
 
-## Next
+## 次へ
 
-Back to [Module 7 — Wrap-up](../../modules/07-wrap-up/README.md) for the rest of the optional labs.
+他のオプションラボについて[モジュール 7 — まとめ](../../modules/07-wrap-up/README.md)に戻ってください。

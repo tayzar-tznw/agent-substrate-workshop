@@ -1,50 +1,34 @@
-# Optional lab C — What counts as idle? (20 min)
+# オプションラボ C — 何がアイドルとみなされるのか? (20 分)
 
-> **Cluster impact:** Namespace-scoped. Changes your agent and adds template `agent-v4`; the gateway and other actors are untouched.
+> **クラスタへの影響:** Namespace スコープ。エージェントを変更し、テンプレート `agent-v4` を追加します。ゲートウェイと他の Actor は変更されません。
 
-**Goal:** see what idle-suspend does to work that runs with no request in flight, and fix it by having the
-actor tell the gateway it's busy.
+**目標:** 処理中のリクエストがない状態で実行されるワークロードに対してアイドルサスペンドが何をするかを確認し、Actor がゲートウェイに「ビジーである」ことを伝えることで問題を修正します。
 
-**You'll need:** the Module 5 end state: the gateway with `IDLE_AFTER=3s`, the swarm, and its egress policy
-(`make catch-up MODULE=6` gets you there). Keep `make forward-gateway` running (localhost:8081).
+**必要な状態:** モジュール 5 の終了状態: `IDLE_AFTER=3s` のゲートウェイ、スウォーム、およびその egress ポリシー（`make catch-up MODULE=6` でその状態にできます）。`make forward-gateway` を実行したままにしてください（localhost:8081）。
 
-Module 5 step 7 froze a request that skipped the gateway. This lab goes through the gateway, but the work
-outlives the request.
+モジュール 5 のステップ 7 では、ゲートウェイをバイパスしたリクエストが凍結されました。このラボではゲートウェイを経由しますが、処理がリクエストの寿命を超えて続きます。
 
-## 1. A background job gets frozen
+## 1. バックグラウンドジョブが凍結される
 
-Every actor has `POST /jobs?steps=N`. It answers `202` right away and does the work in the background, about
-0.3s per step. Give swarm-13 about 18s of work through the gateway and watch it:
+すべての Actor には `POST /jobs?steps=N` があります。これは即座に `202` を返し、1 ステップあたり約 0.3 秒の作業をバックグラウンドで実行します。ゲートウェイ経由で `swarm-13` に約 18 秒分の作業を与えて観察してみましょう:
 ```bash
 curl -s -X POST 'localhost:8081/actors/swarm-13/jobs?steps=60'   # {"heartbeat":false,"steps":60}
 while true; do kubectl ate get actor swarm-13 -a workshop; sleep 1; done   # Ctrl-C once it's SUSPENDED
 ```
-swarm-13 is SUSPENDED about 3s later. The gateway saw a request that finished in half a second and then
-nothing, so by its rules the actor was idle. The job was frozen mid-loop.
+`swarm-13` は約 3 秒後に `SUSPENDED` になります。ゲートウェイから見ると、リクエストは 0.5 秒で完了し、その後は何もなかったため、ゲートウェイのルールに従って Actor はアイドル状態とみなされました。ジョブはループの途中で凍結されたのです。
 
-Wait half a minute, then wake swarm-13 and read its log in one go. Logs only come from a running actor, and
-this one is back asleep 3s later:
+30 秒ほど待ってから `swarm-13` を起こし、一気にログを読み取ってみましょう。ログは実行中の Actor からのみ取得でき、この Actor は 3 秒後には再びスリープします:
 ```bash
 curl -s -o /dev/null localhost:8081/actors/swarm-13/state; kubectl ate logs actor swarm-13 -a workshop | grep 'job step' | grep -v 'gap 0\.'
 ```
-Each line is JSON. The log can include lines from earlier wakes on the same worker, so this keeps only the
-lines with a big gap, and the last one is where the job was frozen:
-`{"time":"…","message":"… job step 14/60 (gap 55.8s)"}`. The job picked up where it froze. Wake it
-again a few seconds later and it has moved on about a dozen steps. The job only runs in the 3–4s after each
-time someone talks to swarm-13.
+各行は JSON です。ログには同じワーカー上での以前の起動時の行も含まれる可能性があるため、大きなギャップ（gap）がある行だけを残しています。最後の行がジョブが凍結された箇所です:
+`{"time":"…","message":"… job step 14/60 (gap 55.8s)"}`。ジョブは凍結した箇所から再開しました。数秒後にもう一度起こすと、さらに十数ステップほど進んでいます。このジョブは、誰かが `swarm-13` に話しかけた直後の 3〜4 秒間だけ実行されます。
 
-## 2. Tell the gateway you're busy
+## 2. ゲートウェイにビジーであることを伝える
 
-The gateway only knows about requests. To know about the job, it has to hear from the actor while the job
-runs. But the actor can't just call "I'm busy", because it doesn't know its own name. Every actor's hostname is
-`actor`, every clone starts from the same memory, and the router strips the routing header before the request
-reaches the actor. So the gateway sends a callback URL with each job, in a `Busy-URL` header:
-`http://gateway.workshop.svc.cluster.local/actors/swarm-13/busy`. A POST there restarts that actor's idle clock.
-The job in step 1 got one too; agent-v3 just ignores it.
+ゲートウェイはリクエストのことしか知りません。ジョブについて知るためには、ジョブの実行中に Actor から連絡を受ける必要があります。しかし、Actor は自分自身の名前を知らないため、単に「自分はビジーだ」と呼び出すことはできません。すべての Actor のホスト名は `actor` であり、すべてのクローンは同じメモリ状態から開始し、ルーターはリクエストが Actor に到達する前にルーティングヘッダーを取り除くからです。そこでゲートウェイは、各ジョブとともに `Busy-URL` ヘッダーでコールバック URL（`http://gateway.workshop.svc.cluster.local/actors/swarm-13/busy`）を送信します。そこに POST すると、その Actor のアイドルタイマーがリセットされます。ステップ 1 のジョブもそれを受け取っていましたが、`agent-v3` は単に無視していました。
 
-In `app/cmd/agent/main.go`, find `WORKSHOP(lab-c)` and set `Heartbeat: true`. The job then POSTs its
-`Busy-URL` every second until it finishes (`app/internal/agent/work.go`). Build it into a new template. A
-golden snapshot can't change, so this is agent-v4:
+`app/cmd/agent/main.go` で `WORKSHOP(lab-c)` を見つけ、`Heartbeat: true` に設定してください。するとジョブは完了するまで毎秒 `Busy-URL` に POST するようになります（`app/internal/agent/work.go`）。これを新しいテンプレートとしてビルドします。ゴールデンスナップショットは変更できないため、これは `agent-v4` になります:
 ```bash
 make build-agent
 scripts/render.sh optional/C-what-counts-as-idle/template.yaml.tmpl | kubectl ate create actor-template -f -
@@ -52,68 +36,54 @@ kubectl ate get actor-template agent-v4 -a workshop     # repeat until GOLDEN TA
 kubectl ate create actor cruncher --template=agent-v4 -a workshop
 scripts/egress.sh apply modules/04-make-it-an-agent/manifests/egress-gateway.yaml --actor=cruncher
 ```
-The egress policy matters. The heartbeat is an outbound call to the gateway, and a new actor has no policy, so
-without one every heartbeat gets a connection reset. Give the policy 10s to reach the egress cache
-(Module 4 step 4).
+egress ポリシーが重要です。ハートビートはゲートウェイへのアウトバウンド呼び出しであり、新しい Actor にはポリシーがないため、これがないとすべてのハートビートが connection reset になります。ポリシーが egress キャッシュに届くまで 10 秒待ってください（モジュール 4 ステップ 4）。
 
-## 3. Run the job again
+## 3. ジョブをもう一度実行する
 
 ```bash
 curl -s -X POST 'localhost:8081/actors/cruncher/jobs?steps=60'   # {"heartbeat":true,"steps":60}
 while true; do kubectl ate get actor cruncher -a workshop; sleep 1; done   # Ctrl-C once it's SUSPENDED
 ```
-This time cruncher stays RUNNING for the whole job and is suspended about 3s after it ends. Count the
-heartbeats on the gateway:
+今回は `cruncher` がジョブ全体を通して `RUNNING` のまま維持され、終了から約 3 秒後にサスペンドされます。ゲートウェイ上のハートビート数を数えてみましょう:
 ```bash
 curl -s localhost:8081/metrics | grep '^workshop_busy_heartbeats_total'   # one per second of work, ~17
 ```
-The counter lives in the gateway pod's memory, so it starts from 0 whenever the gateway rolls
-(`make idle-off`/`idle-on` in labs D and F, or any `kubectl set env`). Compare before/after within one run.
-cruncher was suspended again before you could read its log, so check the job in Cloud Logging. Give it ~15s
-after the job ends for the log to arrive:
+このカウンタはゲートウェイ Pod のメモリ内にあるため、ゲートウェイがロールされるたび（ラボ D や F での `make idle-off`/`idle-on`、または任意の `kubectl set env`）に 0 から始まります。1 回の実行の前後で比較してください。`cruncher` はログを読む前に再びサスペンドされてしまったので、Cloud Logging でジョブを確認しましょう。ログが到着するまでジョブ終了後約 15 秒待ってください:
 ```bash
 PROJECT_ID="$(sed -n 's/^PROJECT_ID=//p' workshop.env)"   # your project, not whatever gcloud defaults to
 gcloud logging read 'resource.type="k8s_container" AND labels."ate.actor.name"="cruncher" AND jsonPayload.textPayload:"job done"' \
   --project "$PROJECT_ID" --freshness=10m --format='value(jsonPayload.textPayload)'   # …job done: 60 steps in 17.5s, max gap 0.3s
 ```
-No gap: the job never froze. The gateway log shows the suspend a few seconds after the job ended:
-`kubectl -n workshop logs deploy/gateway | grep cruncher`.
+ギャップはありません。ジョブは一度も凍結しませんでした。ゲートウェイのログには、ジョブ終了の数秒後のサスペンドが記録されています:
+`kubectl -n workshop logs deploy/gateway | grep cruncher`。
 
-Now send the same job straight to the router (`make forward-router`, localhost:8080):
+次に、同じジョブをルーターに直接送信してみましょう（`make forward-router`、localhost:8080）:
 ```bash
 curl -s -X POST -H 'ate-target-actor: workshop/cruncher' 'localhost:8080/jobs?steps=60'   # {"heartbeat":false,...}
 ```
-No `Busy-URL`, so nothing to call: cruncher is frozen mid-job, just like swarm-13.
+`Busy-URL` がないため呼び出す先がなく、`cruncher` は `swarm-13` と同様にジョブの途中で凍結されます。
 
-Run the gateway job once more. The frozen job wakes up too, and both finish: Cloud Logging shows one
-`job done` for each, and the old one reports a gap as long as it was frozen (about a minute). The two share the CPU, so each takes about
-twice as long and you'll count about twice the heartbeats.
+ゲートウェイ経由のジョブをもう一度実行してください。凍結されていたジョブも一緒に目を覚まし、両方が完了します。Cloud Logging にはそれぞれの `job done` が 1 件ずつ表示され、古い方のジョブは凍結されていた時間と同じだけのギャップ（約 1 分）を報告します。2 つのジョブが CPU を共有するため、それぞれ約 2 倍の時間がかかり、ハートビートも約 2 倍カウントされます。
 
-## What just happened
-- **Idle means "nothing I know of is running."** The gateway knows about requests, and now about heartbeats.
-  Anything else in the sandbox gets frozen along with it: a background job, a timer, a queue consumer.
-- **Awake is all or nothing.** A heartbeat keeps the whole sandbox running, not just the job that sends it.
-  Anything else that was frozen gets to run too.
-- **The deciding party hands out the callback.** The actor can't name itself, so the gateway, which knows
-  whom it's talking to, puts the name in the URL.
-- **Heartbeats trade density for correctness.** A heartbeat every second is safe against a 3s `IDLE_AFTER`
-  checked every second. Beat less often than that and the job freezes between beats.
+## 何が起きたのか
+- **アイドルとは「自分の知る限り何も動いていない」という意味です。** ゲートウェイはリクエストを把握しており、今回の変更でハートビートも把握するようになりました。それ以外のサンドボックス内の処理（バックグラウンドジョブ、タイマー、キューコンシューマーなど）は、すべて一緒に凍結されます。
+- **起きている状態はサンドボックス全体に対して適用されます。** ハートビートは、それを送信したジョブだけでなくサンドボックス全体を実行状態に保ちます。凍結されていた他の処理もすべて実行できるようになります。
+- **判定する側がコールバックを渡します。** Actor は自分自身に名前を付けられないため、通信相手を知っているゲートウェイが URL に名前を埋め込みます。
+- **ハートビートは密度と正確性のトレードオフです。** 毎秒チェックされる 3 秒の `IDLE_AFTER` に対しては、毎秒 1 回のハートビートであれば安全です。それより間隔が長いと、ハートビートの合間にジョブが凍結してしまいます。
 
-## Think about it
-- A job that hangs keeps beating, so its actor never sleeps. Cap how long a job may keep an actor awake, or
-  beat only while the job makes progress.
-- `/busy` has no authentication. Anything that can reach the gateway can keep any actor awake. A real system
-  would sign the `Busy-URL` per job, or accept heartbeats only from the actor it names.
-- Could the job say "done" instead of the gateway waiting 3s? What would you do with that?
+## 考えてみよう
+- ハングしたジョブはハートビートを送り続けるため、その Actor は決してスリープしません。ジョブが Actor を起こし続けられる時間に上限を設けるか、ジョブが進捗している間だけハートビートを送るようにしましょう。
+- `/busy` には認証がありません。ゲートウェイに到達できるものなら何でも、任意の Actor を起こし続けることができます。実際のシステムでは、ジョブごとに `Busy-URL` に署名するか、名前が一致する Actor からのハートビートのみを受け付けるようにします。
+- ゲートウェイが 3 秒待つのをやめて、ジョブ側から「完了した」と通知することはできるでしょうか? それができたらどのように活用できるでしょうか?
 
-## Clean up
+## クリーンアップ
 ```bash
 kubectl ate delete actor cruncher -a workshop
 scripts/egress.sh delete --actor=cruncher
 kubectl ate delete actor-template agent-v4 -a workshop
 ```
-Keep `Heartbeat: true` or set it back: agent-v3's golden snapshot doesn't change either way.
+`Heartbeat: true` はそのままにしておいても元に戻しても構いません。いずれにしても `agent-v3` のゴールデンスナップショットは変わりません。
 
-## Next
+## 次へ
 
-Back to [Module 7 — Wrap-up](../../modules/07-wrap-up/README.md) for the rest of the optional labs.
+他のオプションラボについて[モジュール 7 — まとめ](../../modules/07-wrap-up/README.md)に戻ってください。

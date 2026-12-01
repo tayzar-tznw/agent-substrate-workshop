@@ -1,46 +1,46 @@
-# Issue tracker: GitHub
+# Issue トラッカー: GitHub
 
-Issues and specs for this repo live as GitHub issues (`GoogleCloudPlatform/agent-substrate-workshop`). Use the `gh` CLI for all operations.
+このリポジトリの Issue および仕様は GitHub Issue（`GoogleCloudPlatform/agent-substrate-workshop`）として管理されています。すべての操作には `gh` CLI を使用してください。
 
-## Conventions
+## 規約
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
-- **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
-- **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
-- **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
-- **Comment on an issue**: `gh issue comment <number> --body "..."`
-- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Close**: `gh issue close <number> --comment "..."`
+- **Issue を作成する**: `gh issue create --title "..." --body "..."`。複数行の本文にはヒアドキュメントを使用してください。
+- **Issue を読み取る**: `gh issue view NUMBER --json number,title,body,labels,comments`。
+- **Issue 一覧を取得する**: 適切な `--label` および `--state` フィルターを付けて、`gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` を実行します。
+- **Issue を親 Issue のサブ Issue にする**: `gh issue create --parent PARENT ...`、または事後に `gh issue edit PARENT --add-sub-issue CHILD`（`gh` 2.94+）を使用します。古い `gh` の場合は `gh api --method POST repos/OWNER/REPO/issues/PARENT/sub_issues -F sub_issue_id=CHILD_DB_ID`（下記の **ブロッキング** と同様のデータベース ID）を使用します。サブ Issue が使えない場合は、子 Issue の本文先頭に `Part of #PARENT` を記載してください。
+- **Issue にコメントする**: `gh issue comment NUMBER --body "..."`
+- **ラベルを付与 / 削除する**: `gh issue edit NUMBER --add-label "..."` / `--remove-label "..."`
+- **クローズする**: `gh issue close NUMBER --comment "..."`
 
-Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
+リポジトリは `git remote -v` から推論してください。クローン内で実行する場合、`gh` はこれを自動的に行います。
 
-## Pull requests as a triage surface
+## トリアージ対象としての Pull Request
 
-**PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
+**リクエスト対象としての PR: いいえ（no）。** _（このリポジトリが外部 PR を機能リクエストとして扱う場合は `yes` に設定してください。`/triage` がこのフラグを読み取ります。）_
 
-When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
+`yes` に設定した場合、PR は `gh pr` 相当のコマンドを使用して Issue と同じラベルおよびステートで運用されます:
 
-- **Read a PR**: `gh pr view <number> --comments` and `gh pr diff <number>` for the diff.
-- **List external PRs for triage**: `gh api --paginate 'repos/{owner}/{repo}/pulls?state=open' --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR") | not) | {number, title, author: .user.login, author_association, labels: [.labels[].name]}'`.
-- **Comment / label / close**: `gh pr comment`, `gh pr edit --add-label`/`--remove-label`, `gh pr close`.
+- **PR を読み取る**: `gh pr view NUMBER --comments`、差分については `gh pr diff NUMBER`。
+- **トリアージ対象の外部 PR 一覧を取得する**: `gh api --paginate 'repos/{owner}/{repo}/pulls?state=open' --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR") | not) | {number, title, author: .user.login, author_association, labels: [.labels[].name]}'`。
+- **コメント / ラベル / クローズ**: `gh pr comment`、`gh pr edit --add-label`/`--remove-label`、`gh pr close`。
 
-GitHub shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `gh pr view 42` and fall back to `gh issue view 42`.
+GitHub は Issue と PR で 1 つの番号空間を共有しているため、単なる `#42` はどちらの可能性もあります。まず `gh pr view 42` で解決を試み、該当しない場合は `gh issue view 42` にフォールバックしてください。
 
-## When a skill says "publish to the issue tracker"
+## スキルが「Issue トラッカーに公開する」と指示する場合
 
-Create a GitHub issue.
+GitHub Issue を作成してください。
 
-## When a skill says "fetch the relevant ticket"
+## スキルが「関連するチケットを取得する」と指示する場合
 
-Read it as in **Read an issue** above.
+上記の **Issue を読み取る** に従って読み取ってください。
 
-## Wayfinding operations
+## Wayfinding 操作
 
-Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
+`/wayfinder` によって使用されます。**map** は単一の Issue であり、チケットとして**子（child）** Issue を持ちます。
 
-- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
-- **Child ticket**: an issue linked to the map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
-- **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). GitHub reports `issue_dependencies_summary.blocked_by` (open blockers only, the live gate). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
-- **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
-- **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
-- **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+- **Map**: `wayfinder:map` ラベルが付いた単一の Issue で、Notes / Decisions-so-far / Fog の本文を保持します。`gh issue create --label wayfinder:map`。
+- **子チケット**: GitHub のサブ Issue として map にリンクされた Issue です（**Issue を親 Issue のサブ Issue にする** を参照）。サブ Issue が有効でない場合は、map 本文のタスクリストに子を追加し、子本文の先頭に `Part of #MAP` を記載してください。ラベル: `wayfinder:TYPE`（`research`/`prototype`/`grilling`/`task`）。チケットをクレームしたら、担当する開発者にアサインします。
+- **ブロッキング**: GitHub の**ネイティブ Issue 依存関係**が正規かつ UI 上で可視な表現です。`gh api --method POST repos/OWNER/REPO/issues/CHILD/dependencies/blocked_by -F issue_id=BLOCKER_DB_ID` でエッジを追加します。ここで `BLOCKER_DB_ID` はブロッカーの数値の**データベース ID**（`#number` や `node_id` ではなく、`gh api repos/OWNER/REPO/issues/N --jq .id` で取得）です。GitHub は `issue_dependencies_summary.blocked_by`（オープンのブロッカーのみ、ライブゲート）を報告します。依存関係が利用できない場合は、子本文の先頭に `Blocked by: #N, #N` の行を記載する方法にフォールバックしてください。すべてのブロッカーがクローズされると、チケットのブロックが解除されます。
+- **フロンティアクエリ**: map のオープンな子 Issue を一覧表示し（map のサブ Issue / タスクリストにスコープを限定して `gh issue list --state open`）、オープンなブロッカーがあるもの（`issue_dependencies_summary.blocked_by > 0`、または `Blocked by` 行にオープンな Issue があるもの）およびアサイン済みのものを除外します。map の順序で最初のものが選ばれます。
+- **クレーム**: セッション最初の書き込みとして `gh issue edit N --add-assignee @me` を実行します。
+- **解決**: `gh issue comment N --body "ANSWER"` を実行し、次に `gh issue close N` を実行して、その後 map の Decisions-so-far にコンテキストポインター（要点とリンク）を追記します。
